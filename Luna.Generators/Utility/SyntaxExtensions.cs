@@ -75,6 +75,23 @@ public static class SyntaxExtensions
 
         public LiteralExpressionSyntax Literal()
             => SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(text));
+
+        public ParameterSyntax Parameter(TypeSyntax type)
+            => SyntaxFactory.Parameter(text.Identifier()).WithType(type);
+
+        public LocalDeclarationStatementSyntax Local(TypeSyntax type)
+            => SyntaxFactory.LocalDeclarationStatement(SyntaxFactory.VariableDeclaration(type)
+                .AddVariables(SyntaxFactory.VariableDeclarator(text)));
+
+        public LocalDeclarationStatementSyntax Local(TypeSyntax type, ExpressionSyntax value)
+            => SyntaxFactory.LocalDeclarationStatement(SyntaxFactory.VariableDeclaration(type)
+                .AddVariables(SyntaxFactory.VariableDeclarator(text).WithInitializer(SyntaxFactory.EqualsValueClause(value))));
+    }
+
+    extension(ParameterSyntax parameter)
+    {
+        public ParameterSyntax ByRef()
+            => parameter.AddModifiers(SyntaxFactory.Token(SyntaxKind.RefKeyword));
     }
 
     public static CompilationUnitSyntax Normalize(this CompilationUnitSyntax syntax)
