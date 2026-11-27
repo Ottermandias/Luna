@@ -20,7 +20,7 @@ public sealed class SharedHookGenerator : IIncrementalGenerator
             => context.AddSource($"{nameof(SharedHookAttribute)}.g.cs", SharedHookAttribute.CreateAttribute().GetText(Encoding.UTF8)));
         var hooks = context.SyntaxProvider
             .ForAttributeWithMetadataName(SharedHookAttribute.MetadataName,
-                static (n, _) => n is ClassDeclarationSyntax,
+                static (n, _) => n is DelegateDeclarationSyntax,
                 static (c, _) => c);
         context.RegisterSourceOutput(hooks, Generate);
     }
@@ -28,35 +28,55 @@ public sealed class SharedHookGenerator : IIncrementalGenerator
     private static void Generate(SourceProductionContext context, GeneratorAttributeSyntaxContext input)
     {
         var type = (INamedTypeSymbol)input.TargetSymbol;
-        for (var current = type; current is not null; current = current.ContainingType)
+        if (type.Arity is not 0)
+        {
+            Error("the native delegate must be non-generic");
+            return;
+        }
+
+        for (var current = type.ContainingType; current is not null; current = current.ContainingType)
         {
             if (current.Arity is not 0
-             || current.IsStatic
+             || current.TypeKind is not TypeKind.Class
              || current.IsRecord
              || current.DeclaringSyntaxReferences.Any(r
                     => r.GetSyntax() is TypeDeclarationSyntax d && !d.Modifiers.Any(SyntaxKind.PartialKeyword)))
             {
-                Error("the class and its containing types must be non-generic, non-static partial classes");
+                Error("containing types must be non-generic partial classes");
                 return;
             }
         }
 
-        var delegates = type.GetTypeMembers().Where(t => t.TypeKind == TypeKind.Delegate).ToArray();
-        if (delegates.Length is not 1 || delegates[0].Arity is not 0)
+        if (input.Attributes[0].ConstructorArguments.FirstOrDefault().Value is not string name
+         || !SyntaxFacts.IsValidIdentifier(name)
+         || SyntaxFacts.GetKeywordKind(name) is not SyntaxKind.None)
         {
-            Error("declare exactly one non-generic native delegate in the wrapper");
+            Error("provide a valid, non-keyword class name");
             return;
         }
 
-        var native    = delegates[0];
-        var signature = native.DelegateInvokeMethod!;
+        var siblings = type.ContainingType is { } containing
+            ? containing.GetTypeMembers()
+            : type.ContainingNamespace.GetTypeMembers();
+        if (siblings.Any(t => t.Name == name
+             || t.GetAttributes().Any(a =>
+                    a.AttributeClass?.ToDisplayString() is SharedHookAttribute.MetadataName
+                 && a.ConstructorArguments.FirstOrDefault().Value is string other
+                 && other == name
+                 && !SymbolEqualityComparer.Default.Equals(t, type))))
+        {
+            Error("the generated class name is already used in this scope");
+            return;
+        }
+
+        var signature = type.DelegateInvokeMethod!;
         if (!ValidDelegate(signature, out var error))
         {
             Error(error);
             return;
         }
 
-        var source = new SharedHookEmitter(type, native).Generate();
+        var source = new SharedHookEmitter(name, type).Generate();
         context.AddSource($"{type.FullyQualifiedMetadataName()}.SharedHook.g.cs", source.GetText(Encoding.UTF8));
         return;
 

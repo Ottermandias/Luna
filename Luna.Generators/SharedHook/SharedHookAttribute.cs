@@ -13,13 +13,22 @@ internal static class SharedHookAttribute
         var @namespace = SyntaxFactory.LunaGeneratorsNamespace();
         var embedded   = SyntaxFactory.Embedded();
         var generated  = SyntaxFactory.Generated();
-        var usage      = SyntaxFactory.AttributeUsage(AttributeTargets.Class);
+        var usage      = SyntaxFactory.AttributeUsage(AttributeTargets.Delegate);
         var comment =
-            "/// <summary> Generate a shared hook from the single native delegate declared in this partial class. </summary>".Comment();
+            "/// <summary> Generate a shared hook class with the given name from this native delegate. </summary>".Comment();
+
+        var constructor = SyntaxFactory.ConstructorDeclaration(nameof(SharedHookAttribute).Identifier())
+            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
+            .AddParameterListParameters("name".Parameter(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.StringKeyword))))
+            .WithExpressionBody(SyntaxFactory.ArrowExpressionClause(SyntaxFactory.AssignmentExpression(
+                SyntaxKind.SimpleAssignmentExpression, "Name".IdentifierName(), "name".IdentifierName())))
+            .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
 
         var attribute = SyntaxFactory.ClassDeclaration(nameof(SharedHookAttribute).Identifier())
             .AddModifiers(SyntaxFactory.Token(SyntaxKind.InternalKeyword), SyntaxFactory.Token(SyntaxKind.SealedKeyword))
             .AddBaseListTypes(SyntaxFactory.SimpleBaseType(SyntaxFactory.ParseTypeName("global::System.Attribute")))
+            .AddMembers(constructor, SyntaxFactory.CreateProperty("Name", "The generated shared hook class name.",
+                SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.StringKeyword))))
             .AddAttributeLists(SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(embedded)),
                 SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(generated)),
                 SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(usage)))

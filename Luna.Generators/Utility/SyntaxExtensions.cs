@@ -79,6 +79,9 @@ public static class SyntaxExtensions
         public ParameterSyntax Parameter(TypeSyntax type)
             => SyntaxFactory.Parameter(text.Identifier()).WithType(type);
 
+        public ParameterSyntax Parameter(string type)
+            => SyntaxFactory.Parameter(text.Identifier()).WithType(type.IdentifierName());
+
         public LocalDeclarationStatementSyntax Local(TypeSyntax type)
             => SyntaxFactory.LocalDeclarationStatement(SyntaxFactory.VariableDeclaration(type)
                 .AddVariables(SyntaxFactory.VariableDeclarator(text)));

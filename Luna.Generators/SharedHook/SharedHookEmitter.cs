@@ -1,12 +1,13 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SF = Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
 namespace Luna.Generators;
 
-internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymbol native)
+internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
 {
-    private enum MethodMap
+    internal enum MethodMap
     {
         SubscribeBefore    = 0,
         SubscribeAfter     = 1,
@@ -19,24 +20,37 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
 
     public CompilationUnitSyntax Generate()
     {
-        var source = wrapper.WrapInPartialType([
-            RefDelegateBefore(),
-            RefDelegateAfter(),
-            ValueDelegateBefore(),
-            ValueDelegateAfter(),
-            WrapperConstructor(),
-            Subscribe(false, true),
-            Subscribe(false, false),
-            Subscribe(true,  true),
-            Subscribe(true,  false),
-            Unsubscribe(false),
-            Unsubscribe(true),
-            VerifyCompatibility(),
-            Owner(),
-        ]);
-        var declaration = source.DescendantNodes().OfType<ClassDeclarationSyntax>().First(c => c.Identifier.ValueText == wrapper.Name);
-        return source.ReplaceNode(declaration,
-            declaration.AddBaseListTypes(SyntaxFactory.SimpleBaseType("global::Luna.SharedHookBase".IdentifierName()))).Normalize();
+        var original = (DelegateDeclarationSyntax)native.DeclaringSyntaxReferences[0].GetSyntax();
+        var declaration = SF.ClassDeclaration(name.Identifier())
+            .WithModifiers(SF.TokenList(original.Modifiers.Where(m => m.IsKind(SyntaxKind.PublicKeyword)
+             || m.IsKind(SyntaxKind.InternalKeyword)
+             || m.IsKind(SyntaxKind.PrivateKeyword)
+             || m.IsKind(SyntaxKind.ProtectedKeyword))))
+            .AddModifiers(SF.Token(SyntaxKind.SealedKeyword))
+            .AddBaseListTypes(SF.SimpleBaseType("global::Luna.SharedHookBase".IdentifierName()))
+            .AddMembers([
+                RefDelegateBefore(),
+                RefDelegateAfter(),
+                ValueDelegateBefore(),
+                ValueDelegateAfter(),
+                WrapperConstructor(),
+                Subscribe(false, true),
+                Subscribe(false, false),
+                Subscribe(true,  true),
+                Subscribe(true,  false),
+                Unsubscribe(false),
+                Unsubscribe(true),
+                VerifyCompatibility(),
+                Adapter(),
+            ]);
+        if (native.ContainingType is { } containing)
+            return containing.WrapInPartialType([declaration]);
+
+        var root     = (CompilationUnitSyntax)original.SyntaxTree.GetRoot();
+        var replaced = root.ReplaceNode(original, declaration);
+        var attached = replaced.DescendantNodes().OfType<ClassDeclarationSyntax>()
+            .First(c => c.Identifier.ValueText == name);
+        return attached.WrapInContainingNamespaces([declaration], root).PrepareGeneratedSource().Normalize();
     }
 
     #region Helpers
@@ -56,6 +70,7 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
     private const string DetourName               = "Detour";
     private const string HookName                 = "Hook";
     private const string VerificationName         = "CheckCompatibility";
+    private const string AdapterType              = "HookAdapter";
 
     private static string SubscribeName(bool after)
         => after ? "SubscribeAfter" : "SubscribeBefore";
@@ -86,7 +101,7 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
 
     /// <summary> The trailing type for before-calls that can turn off calling original. </summary>
     private TypeSyntax DecisionType
-        => IsVoid ? Bool : SyntaxFactory.NullableType(ReturnType);
+        => IsVoid ? Bool : SF.NullableType(ReturnType);
 
     private IEnumerable<ParameterSyntax> NativeParameters(bool byRef)
         => _signature.Parameters.Select<IParameterSymbol, ParameterSyntax>(byRef ? ConvertParameterRef : ConvertParameter);
@@ -95,60 +110,60 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
         => ConvertParameter(parameter, index).ByRef();
 
     private static ParameterSyntax ConvertParameter(IParameterSymbol parameter, int index)
-        => SyntaxFactory.Parameter($"a{index}".Identifier())
+        => SF.Parameter($"a{index}".Identifier())
             .WithType(parameter.Type.GetTypeSyntax());
 
     private static ExpressionSyntax[] Ids(params IReadOnlyCollection<string> names)
         => [.. names.Select(ExpressionSyntax (n) => n.IdentifierName())];
 
     private static MemberAccessExpressionSyntax Member(ExpressionSyntax target, string name)
-        => SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, target, name.IdentifierName());
+        => SF.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, target, name.IdentifierName());
 
     private static ArgumentListSyntax Arguments(params ExpressionSyntax[] args)
-        => SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(args.Select(SyntaxFactory.Argument)));
+        => SF.ArgumentList(SF.SeparatedList(args.Select(SF.Argument)));
 
     private static InvocationExpressionSyntax Call(ExpressionSyntax target, params ExpressionSyntax[] args)
-        => SyntaxFactory.InvocationExpression(target, Arguments(args));
+        => SF.InvocationExpression(target, Arguments(args));
 
     private static ObjectCreationExpressionSyntax New(TypeSyntax type, params ExpressionSyntax[] args)
-        => SyntaxFactory.ObjectCreationExpression(type).WithArgumentList(Arguments(args));
+        => SF.ObjectCreationExpression(type).WithArgumentList(Arguments(args));
 
     private static ExpressionStatementSyntax Exec(ExpressionSyntax expression)
-        => SyntaxFactory.ExpressionStatement(expression);
+        => SF.ExpressionStatement(expression);
 
     private static ExpressionStatementSyntax Assign(ExpressionSyntax target, ExpressionSyntax value)
-        => Exec(SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, target, value));
+        => Exec(SF.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, target, value));
 
     private static LiteralExpressionSyntax Number(int value)
-        => SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(value));
+        => SF.LiteralExpression(SyntaxKind.NumericLiteralExpression, SF.Literal(value));
 
     private static ExpressionSyntax Dereference(TypeSyntax type, ExpressionSyntax pointer)
-        => SyntaxFactory.PrefixUnaryExpression(SyntaxKind.PointerIndirectionExpression,
-            SyntaxFactory.ParenthesizedExpression(SyntaxFactory.CastExpression(SyntaxFactory.PointerType(type), pointer)));
+        => SF.PrefixUnaryExpression(SyntaxKind.PointerIndirectionExpression,
+            SF.ParenthesizedExpression(SF.CastExpression(SF.PointerType(type), pointer)));
 
     private static ExpressionSyntax Address(string name)
-        => SyntaxFactory.CastExpression("nint".IdentifierName(),
-            SyntaxFactory.ParenthesizedExpression(SyntaxFactory.PrefixUnaryExpression(SyntaxKind.AddressOfExpression, name.IdentifierName())));
+        => SF.CastExpression("nint".IdentifierName(),
+            SF.ParenthesizedExpression(SF.PrefixUnaryExpression(SyntaxKind.AddressOfExpression, name.IdentifierName())));
 
     private static StatementSyntax CheckAlive()
         => Exec(Call(Member("global::System.ObjectDisposedException".IdentifierName(), "ThrowIf"), "IsDisposed".IdentifierName(),
-            SyntaxFactory.ThisExpression()));
+            SF.ThisExpression()));
 
     private static MethodDeclarationSyntax Method(TypeSyntax ret, string name, IEnumerable<ParameterSyntax> parameters,
         IEnumerable<StatementSyntax> body, params SyntaxKind[] modifiers)
-        => SyntaxFactory.MethodDeclaration(ret, name.Identifier())
-            .WithModifiers(SyntaxFactory.TokenList(modifiers.Select(SyntaxFactory.Token)))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)))
-            .WithBody(SyntaxFactory.Block(body));
+        => SF.MethodDeclaration(ret, name.Identifier())
+            .WithModifiers(SF.TokenList(modifiers.Select(SF.Token)))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(parameters)))
+            .WithBody(SF.Block(body));
 
     private static TypeSyntax Void
-        => SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.VoidKeyword));
+        => SF.PredefinedType(SF.Token(SyntaxKind.VoidKeyword));
 
     private static TypeSyntax Bool
-        => SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword));
+        => SF.PredefinedType(SF.Token(SyntaxKind.BoolKeyword));
 
     private static TypeSyntax Int
-        => SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.IntKeyword));
+        => SF.PredefinedType(SF.Token(SyntaxKind.IntKeyword));
 
     #endregion
 
@@ -160,15 +175,15 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
     /// <summary> The IPC-passable type for Before-subscribers. </summary>
     /// <remarks> This constructs an action that takes one pointer for each parameter, and one additional one for either the bool that determines whether original is called, or the optional return value. </remarks>
     private TypeSyntax IpcActionBefore()
-        => SyntaxFactory.GenericName("global::System.Action".Identifier())
-            .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(SyntaxFactory.SeparatedList(
+        => SF.GenericName("global::System.Action".Identifier())
+            .WithTypeArgumentList(SF.TypeArgumentList(SF.SeparatedList(
                 Enumerable.Repeat<TypeSyntax>("nint".IdentifierName(), _signature.Parameters.Length + 1))));
 
     /// <summary> The IPC-passable type for After-subscribers. </summary>
     /// <remarks> This constructs an action that takes one pointer for each parameter, one pointer for the return value, if one exists, and a bool that tells whether the original was invoked or not. </remarks>
     private TypeSyntax IpcActionAfter()
-        => SyntaxFactory.GenericName("global::System.Action".Identifier())
-            .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(SyntaxFactory.SeparatedList(
+        => SF.GenericName("global::System.Action".Identifier())
+            .WithTypeArgumentList(SF.TypeArgumentList(SF.SeparatedList(
                 Enumerable.Repeat<TypeSyntax>("nint".IdentifierName(), _signature.Parameters.Length + (IsVoid ? 0 : 1)).Append(Bool))));
 
     /// <summary> The wrapper delegate used to subscribe. </summary>
@@ -177,17 +192,17 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
     {
         var parameters = NativeParameters(true).ToList();
         parameters.Add((IsVoid ? InvokeOriginalParameter : ResultParameter).Parameter(DecisionType).ByRef());
-        return SyntaxFactory.DelegateDeclaration(Void, BeforeByRefDelegate.Identifier())
-            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)));
+        return SF.DelegateDeclaration(Void, BeforeByRefDelegate.Identifier())
+            .AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(parameters)));
     }
 
     private DelegateDeclarationSyntax ValueDelegateBefore()
     {
         var parameters = NativeParameters(false).ToList();
-        return SyntaxFactory.DelegateDeclaration(Void, BeforeByValueDelegate.Identifier())
-            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)));
+        return SF.DelegateDeclaration(Void, BeforeByValueDelegate.Identifier())
+            .AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(parameters)));
     }
 
     private DelegateDeclarationSyntax RefDelegateAfter()
@@ -196,9 +211,9 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
         if (!IsVoid)
             parameters.Add(ResultParameter.Parameter(ReturnType).ByRef());
         parameters.Add(InvokedOriginalParameter.Parameter(Bool));
-        return SyntaxFactory.DelegateDeclaration(Void, AfterByRefDelegate.Identifier())
-            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)));
+        return SF.DelegateDeclaration(Void, AfterByRefDelegate.Identifier())
+            .AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(parameters)));
     }
 
     private DelegateDeclarationSyntax ValueDelegateAfter()
@@ -207,61 +222,198 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
         if (!IsVoid)
             parameters.Add(ResultParameter.Parameter(ReturnType));
         parameters.Add(InvokedOriginalParameter.Parameter(Bool));
-        return SyntaxFactory.DelegateDeclaration(Void, AfterByValueDelegate.Identifier())
-            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)));
+        return SF.DelegateDeclaration(Void, AfterByValueDelegate.Identifier())
+            .AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(parameters)));
     }
 
     #endregion
 
-    #region Detour
+    #region Subscription
+
+    private MethodDeclarationSyntax Subscribe(bool after, bool byRef)
+    {
+        const string lambdaName     = "d";
+        const string subscriberName = "subscriber";
+        const string priorityName   = "priority";
+        const string convertedName  = "converted";
+        var          map            = Map(after).IdentifierName();
+        var          callbackType   = Delegate(after, byRef).IdentifierName();
+        var          methodName     = SubscribeName(after);
+        var          methodNumber   = (int)(after ? MethodMap.SubscribeAfter : MethodMap.SubscribeBefore);
+
+        var pointerParameters = _signature.Parameters.Select((_, i) => SF.Parameter($"p{i}".Identifier())).ToList();
+        if (!after)
+        {
+            if (IsVoid)
+                pointerParameters.Add(SF.Parameter(InvokeOriginalParameter.Identifier()));
+            else
+                pointerParameters.Add(SF.Parameter(ResultParameter.Identifier()));
+        }
+        else
+        {
+            if (!IsVoid)
+                pointerParameters.Add(SF.Parameter(ResultParameter.Identifier()));
+            pointerParameters.Add(SF.Parameter(InvokedOriginalParameter.Identifier()));
+        }
+
+        var callbackArgs = _signature.Parameters.Select((p, i) => CreateArgument($"p{i}", p.Type.GetTypeSyntax(), byRef)).ToList();
+        if (!after)
+        {
+            if (byRef)
+            {
+                if (IsVoid)
+                    callbackArgs.Add(CreateArgument(InvokeOriginalParameter, DecisionType, true));
+                else
+                    callbackArgs.Add(CreateArgument(ResultParameter, DecisionType, byRef));
+            }
+        }
+        else
+        {
+            if (!IsVoid)
+                callbackArgs.Add(CreateArgument(ResultParameter, ReturnType, byRef));
+            callbackArgs.Add(SF.Argument(InvokedOriginalParameter.IdentifierName()));
+        }
+
+        var convertedCallback = SF
+            .InvocationExpression(
+                SF.ParenthesizedExpression(SF.CastExpression(callbackType, lambdaName.IdentifierName())))
+            .WithArgumentList(SF.ArgumentList(SF.SeparatedList(callbackArgs)));
+        var lambda = SF.ParenthesizedLambdaExpression(SF.ParameterList(SF.SeparatedList(pointerParameters)),
+            convertedCallback);
+        var factory = SF.SimpleLambdaExpression(SF.Parameter(lambdaName.Identifier()),
+            SF.CastExpression(IpcAction(after), SF.ParenthesizedExpression(lambda)));
+        ExpressionSyntax value =
+            SF.CastExpression(IpcAction(after), Call(Member(map, "GetOrAdd"), subscriberName.IdentifierName(), factory));
+        return Method(Void, methodName, [
+                SF.Parameter(subscriberName.Identifier()).WithType(callbackType),
+                SF.Parameter(priorityName.Identifier()).WithType(Int).WithDefault(SF.EqualsValueClause(Number(0))),
+            ],
+            [
+                CheckAlive(),
+                convertedName.Local(IpcAction(after), value),
+                Exec(Call(Member("Hook".IdentifierName(), "Invoke"), Number(methodNumber), convertedName.IdentifierName(),
+                    priorityName.IdentifierName())),
+            ], SyntaxKind.PublicKeyword, SyntaxKind.UnsafeKeyword);
+
+        static ArgumentSyntax CreateArgument(string name, TypeSyntax type, bool byRef)
+        {
+            var ret = SF.Argument(Dereference(type, name.IdentifierName()));
+            return byRef ? ret.WithRefKindKeyword(SF.Token(SyntaxKind.RefKeyword)) : ret;
+        }
+    }
+
+    private MethodDeclarationSyntax Unsubscribe(bool after)
+    {
+        const string subscriberName = "subscriber";
+        const string convertedName  = "converted";
+        var          map            = Map(after);
+        var          method         = UnsubscribeName(after);
+        var          methodNumber   = (int)(after ? MethodMap.UnsubscribeAfter : MethodMap.UnsubscribeBefore);
+
+        var remove = SF.InvocationExpression(Member(map.IdentifierName(), "TryRemove"))
+            .WithArgumentList(SF.ArgumentList(SF.SeparatedList([
+                SF.Argument(subscriberName.IdentifierName()), SF
+                    .Argument(SF.DeclarationExpression("var".IdentifierName(),
+                        SF.SingleVariableDesignation(convertedName.Identifier())))
+                    .WithRefOrOutKeyword(SF.Token(SyntaxKind.OutKeyword)),
+            ])));
+        return Method(Void, method, [SF.Parameter(subscriberName.Identifier()).WithType("global::System.Delegate".IdentifierName())],
+        [
+            CheckAlive(),
+            SF.IfStatement(remove,
+                Exec(Call(Member(HookName.IdentifierName(), "Invoke"), Number(methodNumber),
+                    SF.CastExpression(IpcAction(after), convertedName.IdentifierName())))),
+        ], SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword);
+    }
+
+    #endregion
+
+    #region Adapter
+
+    private ClassDeclarationSyntax Adapter()
+    {
+        // the hook member
+        var nativeType = native.GetTypeSyntax();
+        var hookType   = SF.GenericName("global::Dalamud.Hooking.Hook".Identifier()).AddTypeArgumentListArguments(nativeType);
+        var field = SF.FieldDeclaration(SF.VariableDeclaration(hookType).AddVariables(SF.VariableDeclarator("_native")))
+            .AddModifiers(SF.Token(SyntaxKind.PrivateKeyword), SF.Token(SyntaxKind.ReadOnlyKeyword));
+
+        // the constructor
+        var create = SF.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "hookData".IdentifierName(),
+            SF.GenericName("CreateHook").AddTypeArgumentListArguments(nativeType));
+        var ctor = SF.ConstructorDeclaration(AdapterType).AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(AdapterParameters())))
+            .WithInitializer(SF.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer,
+                Arguments(Ids("log", "interop", "version", "hookData"))))
+            .WithBody(SF.Block(
+                Assign("_native".IdentifierName(), Call(create, "interop".IdentifierName(), "Detour".IdentifierName())),
+                SF.TryStatement(
+                    SF.Block(Exec(Call(Member("_native".IdentifierName(), "Enable")))), SF.SingletonList(SF
+                        .CatchClause()
+                        .WithBlock(SF.Block(
+                            Exec(Call(Member("_native".IdentifierName(), "Dispose"))), SF.ThrowStatement()))), null)));
+
+        // the dispose method
+        var dispose = Method(Void, "Dispose", [SF.Parameter("disposing".Identifier()).WithType(Bool)],
+            [
+                Exec(Call(Member("_native".IdentifierName(), "Dispose"))),
+                Exec(Call(Member(SF.BaseExpression(),        "Dispose"), "disposing".IdentifierName())),
+            ],
+            SyntaxKind.ProtectedKeyword, SyntaxKind.OverrideKeyword);
+
+        return SF.ClassDeclaration(AdapterType)
+            .AddModifiers(SF.Token(SyntaxKind.PrivateKeyword), SF.Token(SyntaxKind.SealedKeyword))
+            .AddBaseListTypes(SF.SimpleBaseType(SF.GenericName("global::Luna.SharedHookDataShare".Identifier())))
+            .AddMembers(field, ctor, Detour(), dispose, CheckCompatibility());
+    }
 
     private MethodDeclarationSyntax Detour()
     {
         var statements = new List<StatementSyntax>(6)
         {
-            InvokedOriginalParameter.Local(Bool, SyntaxFactory.LiteralExpression(SyntaxKind.TrueLiteralExpression)),
+            InvokedOriginalParameter.Local(Bool, SF.LiteralExpression(SyntaxKind.TrueLiteralExpression)),
         };
         if (!IsVoid)
         {
             statements.Add(ResultParameter.Local(ReturnType));
-            statements.Add(CustomResultParameter.Local(DecisionType, SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)));
+            statements.Add(CustomResultParameter.Local(DecisionType, SF.LiteralExpression(SyntaxKind.NullLiteralExpression)));
         }
 
-        var beforeBlock     = SyntaxFactory.ExpressionStatement(InvokeSubscribers(false));
-        var beforeStatement = SyntaxFactory.IfStatement(Member(BeforeEvent.IdentifierName(), "HasSubscribers"), beforeBlock);
+        var beforeBlock     = SF.ExpressionStatement(InvokeSubscribers(false));
+        var beforeStatement = SF.IfStatement(Member(BeforeEvent.IdentifierName(), "HasSubscribers"), beforeBlock);
 
         var invokeExpression = Call(Member("_native".IdentifierName(), "Original"),
             [.. _signature.Parameters.Select(ExpressionSyntax (_, i) => $"a{i}".IdentifierName())]);
         var invokeBlock = IsVoid
-            ? SyntaxFactory.ExpressionStatement(invokeExpression)
-            : SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression,
+            ? SF.ExpressionStatement(invokeExpression)
+            : SF.ExpressionStatement(SF.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression,
                 ResultParameter.IdentifierName(), invokeExpression));
         var invokeStatement =
-            SyntaxFactory.IfStatement(
+            SF.IfStatement(
                 IsVoid
                     ? InvokedOriginalParameter.IdentifierName()
-                    : SyntaxFactory.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression,
+                    : SF.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression,
                         Member(CustomResultParameter.IdentifierName(), "HasValue")),
                 invokeBlock);
         if (!IsVoid)
-            invokeStatement = invokeStatement.WithElse(SyntaxFactory.ElseClause(
-                SyntaxFactory.Block(
-                    SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(
+            invokeStatement = invokeStatement.WithElse(SF.ElseClause(
+                SF.Block(
+                    SF.ExpressionStatement(SF.AssignmentExpression(
                         SyntaxKind.SimpleAssignmentExpression, ResultParameter.IdentifierName(),
                         Member(CustomResultParameter.IdentifierName(), "Value"))),
-                    SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(
+                    SF.ExpressionStatement(SF.AssignmentExpression(
                         SyntaxKind.SimpleAssignmentExpression, InvokedOriginalParameter.IdentifierName(),
-                        SyntaxFactory.LiteralExpression(SyntaxKind.FalseLiteralExpression))))));
+                        SF.LiteralExpression(SyntaxKind.FalseLiteralExpression))))));
 
-        var afterBlock     = SyntaxFactory.ExpressionStatement(InvokeSubscribers(true));
-        var afterStatement = SyntaxFactory.IfStatement(Member(AfterEvent.IdentifierName(), "HasSubscribers"), afterBlock);
+        var afterBlock     = SF.ExpressionStatement(InvokeSubscribers(true));
+        var afterStatement = SF.IfStatement(Member(AfterEvent.IdentifierName(), "HasSubscribers"), afterBlock);
 
         statements.Add(beforeStatement);
         statements.Add(invokeStatement);
         statements.Add(afterStatement);
         if (!IsVoid)
-            statements.Add(SyntaxFactory.ReturnStatement(ResultParameter.IdentifierName()));
+            statements.Add(SF.ReturnStatement(ResultParameter.IdentifierName()));
 
         return Method(ReturnType, DetourName, NativeParameters(false), statements, SyntaxKind.PrivateKeyword, SyntaxKind.UnsafeKeyword);
     }
@@ -284,194 +436,61 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
             args.Add(InvokedOriginalParameter.IdentifierName());
         }
 
-        var parameters = SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(args.Select(SyntaxFactory.Argument)));
-        var invocation = SyntaxFactory.InvocationExpression(Member(Event(after).IdentifierName(), "Invoke"), parameters);
+        var parameters = SF.ArgumentList(SF.SeparatedList(args.Select(SF.Argument)));
+        var invocation = SF.InvocationExpression(Member(Event(after).IdentifierName(), "Invoke"), parameters);
         return invocation;
     }
 
-    #endregion
-
-    #region Subscription
-
-    private MethodDeclarationSyntax Subscribe(bool after, bool byRef)
-    {
-        const string lambdaName     = "d";
-        const string subscriberName = "subscriber";
-        const string priorityName   = "priority";
-        const string convertedName  = "converted";
-        var          map            = Map(after).IdentifierName();
-        var          callbackType   = Delegate(after, byRef).IdentifierName();
-        var          methodName     = SubscribeName(after);
-        var          methodNumber   = (int)(after ? MethodMap.SubscribeAfter : MethodMap.SubscribeBefore);
-
-        var pointerParameters = _signature.Parameters.Select((_, i) => SyntaxFactory.Parameter($"p{i}".Identifier())).ToList();
-        if (!after)
-        {
-            if (IsVoid)
-                pointerParameters.Add(SyntaxFactory.Parameter(InvokeOriginalParameter.Identifier()));
-            else
-                pointerParameters.Add(SyntaxFactory.Parameter(ResultParameter.Identifier()));
-        }
-        else
-        {
-            if (!IsVoid)
-                pointerParameters.Add(SyntaxFactory.Parameter(ResultParameter.Identifier()));
-            pointerParameters.Add(SyntaxFactory.Parameter(InvokedOriginalParameter.Identifier()));
-        }
-
-        var callbackArgs = _signature.Parameters.Select((p, i) => CreateArgument($"p{i}", p.Type.GetTypeSyntax(), byRef)).ToList();
-        if (!after)
-        {
-            if (byRef)
-            {
-                if (IsVoid)
-                    callbackArgs.Add(CreateArgument(InvokeOriginalParameter, DecisionType, true));
-                else
-                    callbackArgs.Add(CreateArgument(ResultParameter, DecisionType, byRef));
-            }
-        }
-        else
-        {
-            if (!IsVoid)
-                callbackArgs.Add(CreateArgument(ResultParameter, ReturnType, byRef));
-            callbackArgs.Add(SyntaxFactory.Argument(InvokedOriginalParameter.IdentifierName()));
-        }
-
-        var convertedCallback = SyntaxFactory
-            .InvocationExpression(
-                SyntaxFactory.ParenthesizedExpression(SyntaxFactory.CastExpression(callbackType, lambdaName.IdentifierName())))
-            .WithArgumentList(SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(callbackArgs)));
-        var lambda = SyntaxFactory.ParenthesizedLambdaExpression(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(pointerParameters)),
-            convertedCallback);
-        var factory = SyntaxFactory.SimpleLambdaExpression(SyntaxFactory.Parameter(lambdaName.Identifier()),
-            SyntaxFactory.CastExpression(IpcAction(after), SyntaxFactory.ParenthesizedExpression(lambda)));
-        ExpressionSyntax value =
-            SyntaxFactory.CastExpression(IpcAction(after), Call(Member(map, "GetOrAdd"), subscriberName.IdentifierName(), factory));
-        return Method(Void, methodName, [
-                SyntaxFactory.Parameter(subscriberName.Identifier()).WithType(callbackType),
-                SyntaxFactory.Parameter(priorityName.Identifier()).WithType(Int).WithDefault(SyntaxFactory.EqualsValueClause(Number(0))),
-            ],
-            [
-                CheckAlive(),
-                convertedName.Local(IpcAction(after), value),
-                Exec(Call(Member("Hook".IdentifierName(), "Invoke"), Number(methodNumber), convertedName.IdentifierName(),
-                    priorityName.IdentifierName())),
-            ], SyntaxKind.PublicKeyword, SyntaxKind.UnsafeKeyword);
-
-        static ArgumentSyntax CreateArgument(string name, TypeSyntax type, bool byRef)
-        {
-            var ret = SyntaxFactory.Argument(Dereference(type, name.IdentifierName()));
-            return byRef ? ret.WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.RefKeyword)) : ret;
-        }
-    }
-
-    private MethodDeclarationSyntax Unsubscribe(bool after)
-    {
-        const string subscriberName = "subscriber";
-        const string convertedName  = "converted";
-        var          map            = Map(after);
-        var          method         = UnsubscribeName(after);
-        var          methodNumber   = (int)(after ? MethodMap.UnsubscribeAfter : MethodMap.UnsubscribeBefore);
-
-        var remove = SyntaxFactory.InvocationExpression(Member(map.IdentifierName(), "TryRemove"))
-            .WithArgumentList(SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList([
-                SyntaxFactory.Argument(subscriberName.IdentifierName()), SyntaxFactory
-                    .Argument(SyntaxFactory.DeclarationExpression("var".IdentifierName(),
-                        SyntaxFactory.SingleVariableDesignation(convertedName.Identifier())))
-                    .WithRefOrOutKeyword(SyntaxFactory.Token(SyntaxKind.OutKeyword)),
-            ])));
-        return Method(Void, method, [SyntaxFactory.Parameter(subscriberName.Identifier()).WithType("global::System.Delegate".IdentifierName())],
+    private static IEnumerable<ParameterSyntax> AdapterParameters()
+        =>
         [
-            CheckAlive(),
-            SyntaxFactory.IfStatement(remove,
-                Exec(Call(Member(HookName.IdentifierName(), "Invoke"), Number(methodNumber),
-                    SyntaxFactory.CastExpression(IpcAction(after), convertedName.IdentifierName())))),
-        ], SyntaxKind.PublicKeyword);
-    }
+            "log".Parameter("global::Luna.LunaLogger"),
+            "interop".Parameter("global::Dalamud.Plugin.Services.IGameInteropProvider"),
+            "version".Parameter("global::System.Version"),
+            "hookData".Parameter("global::Luna.HookResolveData"),
+        ];
 
     #endregion
 
-    #region HookOwner
-
-    private ClassDeclarationSyntax Owner()
-    {
-        var nativeType = native.GetTypeSyntax();
-        var hookType   = SyntaxFactory.GenericName("global::Dalamud.Hooking.Hook".Identifier()).AddTypeArgumentListArguments(nativeType);
-        var field = SyntaxFactory
-            .FieldDeclaration(SyntaxFactory.VariableDeclaration(hookType).AddVariables(SyntaxFactory.VariableDeclarator("_native")))
-            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PrivateKeyword), SyntaxFactory.Token(SyntaxKind.ReadOnlyKeyword));
-        var create = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "hookData".IdentifierName(),
-            SyntaxFactory.GenericName("CreateHook").AddTypeArgumentListArguments(nativeType));
-        var ctor = SyntaxFactory.ConstructorDeclaration("Owner").AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(ConstructorParameters(true))))
-            .WithInitializer(SyntaxFactory.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer,
-                Arguments(Ids("log", "interop", "version", "hookData"))))
-            .WithBody(SyntaxFactory.Block(
-                Assign("_native".IdentifierName(), Call(create, "interop".IdentifierName(), "Detour".IdentifierName())),
-                SyntaxFactory.TryStatement(
-                    SyntaxFactory.Block(Exec(Call(Member("_native".IdentifierName(), "Enable")))), SyntaxFactory.SingletonList(SyntaxFactory
-                        .CatchClause()
-                        .WithBlock(SyntaxFactory.Block(
-                            Exec(Call(Member("_native".IdentifierName(), "Dispose"))), SyntaxFactory.ThrowStatement()))), null)));
-        var dispose = Method(Void, "Dispose", [SyntaxFactory.Parameter("disposing".Identifier()).WithType(Bool)],
-            [
-                Exec(Call(Member("_native".IdentifierName(),     "Dispose"))),
-                Exec(Call(Member(SyntaxFactory.BaseExpression(), "Dispose"), "disposing".IdentifierName())),
-            ],
-            SyntaxKind.ProtectedKeyword, SyntaxKind.OverrideKeyword);
-        return SyntaxFactory.ClassDeclaration("Owner")
-            .AddModifiers(SyntaxFactory.Token(SyntaxKind.PrivateKeyword), SyntaxFactory.Token(SyntaxKind.SealedKeyword))
-            .AddBaseListTypes(SyntaxFactory.SimpleBaseType(SyntaxFactory.GenericName("global::Luna.SharedHookSubscriptions".Identifier())
-                .AddTypeArgumentListArguments(IpcAction(false), IpcAction(true))))
-            .AddMembers(field, ctor, Detour(), dispose, CheckCompatibility());
-    }
-
-    #endregion
-
-    #region Construction
-
-    private static ParameterSyntax[] ConstructorParameters(bool owner)
-    {
-        return owner
-            ?
-            [
-                P("global::Luna.LunaLogger",                              "log"),
-                P("global::Dalamud.Plugin.Services.IGameInteropProvider", "interop"),
-                P("global::System.Version",                               "version"),
-                P("global::Luna.HookResolveData",                         "hookData"),
-            ]
-            :
-            [
-                P("global::Luna.LunaLogger",                              "log"),
-                P("global::Dalamud.Plugin.Services.IGameInteropProvider", "interop"),
-                P("global::Dalamud.Plugin.IDalamudPluginInterface",       "plugin"),
-                P("global::System.Version",                               "version"),
-                P("string",                                               "tag"),
-                P("global::Luna.HookResolveData",                         "hookData"),
-            ];
-
-        static ParameterSyntax P(string type, string name)
-        {
-            return SyntaxFactory.Parameter(name.Identifier()).WithType(type.IdentifierName());
-        }
-    }
+    #region Wrapper
 
     private ConstructorDeclarationSyntax WrapperConstructor()
     {
-        var factory = SyntaxFactory.ParenthesizedLambdaExpression()
-            .WithExpressionBody(New("Owner".IdentifierName(), Ids("log", "interop", "version", "hookData")));
-        var getData = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "plugin".IdentifierName(),
-            SyntaxFactory.GenericName("GetOrCreateData")
+        var factory = SF.ParenthesizedLambdaExpression()
+            .WithExpressionBody(New(AdapterType.IdentifierName(), Ids("log", "interop", "version", "hookData")));
+        var getData = SF.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "plugin".IdentifierName(),
+            SF.GenericName("GetOrCreateData")
                 .AddTypeArgumentListArguments("global::Dalamud.Plugin.Ipc.IIdDataShareAdapter".IdentifierName()));
-        return SyntaxFactory.ConstructorDeclaration(wrapper.Name.Identifier()).AddModifiers(SyntaxFactory.Token(SyntaxKind.PublicKeyword))
-            .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(ConstructorParameters(false))))
-            .WithInitializer(SyntaxFactory.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer,
+        return SF.ConstructorDeclaration(name.Identifier()).AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
+            .WithParameterList(SF.ParameterList(SF.SeparatedList(WrapperParameters())))
+            .WithInitializer(SF.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer,
                 Arguments("plugin".IdentifierName(),
-                    SyntaxFactory.BinaryExpression(SyntaxKind.AddExpression,
-                        SyntaxFactory.BinaryExpression(SyntaxKind.AddExpression, "tag".IdentifierName(), ".".Literal()),
-                        "version".IdentifierName()))))
-            .WithBody(SyntaxFactory.Block(Assign("Hook".IdentifierName(), Call(getData, "Tag".IdentifierName(), factory))));
+                    SF.InterpolatedStringExpression(SF.Token(SyntaxKind.InterpolatedStringStartToken))
+                        .AddContents(
+                            SF.Interpolation("tag".IdentifierName()),
+                            SF.InterpolatedStringText(SF.Token(default, SyntaxKind.InterpolatedStringTextToken, ".", ".", default)),
+                            SF.Interpolation("version".IdentifierName())))))
+            .WithBody(SF.Block(
+                Assign(HookName.IdentifierName(), Call(getData, "Tag".IdentifierName(), factory)),
+                SF.TryStatement(SF.Block(
+                        Exec(Call(VerificationName.IdentifierName()))
+                    ),
+                    SF.SingletonList(SF.CatchClause().WithBlock(SF.Block(
+                        Exec(Call("Dispose".IdentifierName())),
+                        SF.ThrowStatement())
+                    )), null)));
     }
+
+    private static IEnumerable<ParameterSyntax> WrapperParameters()
+        =>
+        [
+            "log".Parameter("global::Luna.LunaLogger"),
+            "interop".Parameter("global::Dalamud.Plugin.Services.IGameInteropProvider"),
+            "plugin".Parameter("global::Dalamud.Plugin.IDalamudPluginInterface"),
+            "version".Parameter("global::System.Version"),
+            "tag".Parameter("string"),
+            "hookData".Parameter("global::Luna.HookResolveData"),
+        ];
 
     #endregion
 
@@ -484,56 +503,58 @@ internal sealed class SharedHookEmitter(INamedTypeSymbol wrapper, INamedTypeSymb
             CompatibilitySizes(),
             Exec(Call(Member(HookName.IdentifierName(), "Invoke"), Number((int)MethodMap.CheckCompatibility),
                 "sizes".IdentifierName())),
-        ], SyntaxKind.PrivateKeyword, SyntaxKind.UnsafeKeyword);
+        ], SyntaxKind.ProtectedKeyword, SyntaxKind.OverrideKeyword, SyntaxKind.UnsafeKeyword);
 
     private MethodDeclarationSyntax CheckCompatibility()
     {
-        var sizes = "sizes".IdentifierName();
+        var sizes    = "sizes".IdentifierName();
         var expected = CompatibilitySizeExpressions().ToArray();
         var statements = new List<StatementSyntax>
         {
             CheckAlive(),
-            SyntaxFactory.IfStatement(
-                SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, Member(sizes, "Length"), Number(expected.Length)),
+            SF.IfStatement(
+                SF.BinaryExpression(SyntaxKind.NotEqualsExpression, Member(sizes, "Length"), Number(expected.Length)),
                 CompatibilityFailure($"Shared hook signature must contain a return size and {_signature.Parameters.Length} argument sizes.")),
         };
         for (var i = 0; i < expected.Length; ++i)
         {
-            var actual = SyntaxFactory.ElementAccessExpression(sizes)
-                .WithArgumentList(SyntaxFactory.BracketedArgumentList(
-                    SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(Number(i)))));
-            statements.Add(SyntaxFactory.IfStatement(
-                SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, actual, expected[i]),
-                CompatibilityFailure(i is 0 ? "Shared hook return size does not match the owner."
+            var actual = SF.ElementAccessExpression(sizes)
+                .WithArgumentList(SF.BracketedArgumentList(
+                    SF.SingletonSeparatedList(SF.Argument(Number(i)))));
+            statements.Add(SF.IfStatement(
+                SF.BinaryExpression(SyntaxKind.NotEqualsExpression, actual, expected[i]),
+                CompatibilityFailure(i is 0
+                    ? "Shared hook return size does not match the owner."
                     : $"Shared hook argument {i - 1} size does not match the owner.")));
         }
 
-        return Method(Void, "CheckCompatibility", ["sizes".Parameter(CompatibilitySpanType())], statements,
+        return Method(Void,            "CheckCompatibility", ["sizes".Parameter(CompatibilitySpanType())], statements,
             SyntaxKind.PrivateKeyword, SyntaxKind.UnsafeKeyword);
     }
 
     private static TypeSyntax CompatibilitySpanType()
-        => SyntaxFactory.GenericName("global::System.ReadOnlySpan".Identifier()).AddTypeArgumentListArguments(Int);
+        => SF.GenericName("global::System.ReadOnlySpan".Identifier()).AddTypeArgumentListArguments(Int);
 
     private IEnumerable<ExpressionSyntax> CompatibilitySizeExpressions()
     {
-        yield return IsVoid ? Number(0) : SyntaxFactory.SizeOfExpression(ReturnType);
+        yield return IsVoid ? Number(0) : SF.SizeOfExpression(ReturnType);
+
         foreach (var parameter in _signature.Parameters)
-            yield return SyntaxFactory.SizeOfExpression(parameter.Type.GetTypeSyntax());
+            yield return SF.SizeOfExpression(parameter.Type.GetTypeSyntax());
     }
 
     private LocalDeclarationStatementSyntax CompatibilitySizes()
     {
-        var arrayType = SyntaxFactory.ArrayType(Int).AddRankSpecifiers(SyntaxFactory.ArrayRankSpecifier(
-            SyntaxFactory.SingletonSeparatedList<ExpressionSyntax>(SyntaxFactory.OmittedArraySizeExpression())));
-        var allocation = SyntaxFactory.StackAllocArrayCreationExpression(arrayType)
-            .WithInitializer(SyntaxFactory.InitializerExpression(SyntaxKind.ArrayInitializerExpression,
-                SyntaxFactory.SeparatedList(CompatibilitySizeExpressions())));
+        var arrayType = SF.ArrayType(Int).AddRankSpecifiers(SF.ArrayRankSpecifier(
+            SF.SingletonSeparatedList<ExpressionSyntax>(SF.OmittedArraySizeExpression())));
+        var allocation = SF.StackAllocArrayCreationExpression(arrayType)
+            .WithInitializer(SF.InitializerExpression(SyntaxKind.ArrayInitializerExpression,
+                SF.SeparatedList(CompatibilitySizeExpressions())));
         return "sizes".Local(CompatibilitySpanType(), allocation);
     }
 
     private static ThrowStatementSyntax CompatibilityFailure(string message)
-        => SyntaxFactory.ThrowStatement(New("global::System.ArgumentException".IdentifierName(), message.Literal()));
+        => SF.ThrowStatement(New("global::System.ArgumentException".IdentifierName(), message.Literal()));
 
     #endregion
 }
