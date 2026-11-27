@@ -43,6 +43,9 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
                 VerifyCompatibility(),
                 Adapter(),
             ]);
+        if (_signature.ReturnType is IPointerTypeSymbol || _signature.Parameters.Any(p => p.Type is IPointerTypeSymbol))
+            declaration = declaration.AddModifiers(SF.Token(SyntaxKind.UnsafeKeyword));
+
         if (native.ContainingType is { } containing)
             return containing.WrapInPartialType([declaration]);
 

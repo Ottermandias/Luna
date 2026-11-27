@@ -102,7 +102,7 @@ public sealed class SharedHookGenerator : IIncrementalGenerator
 
         if (!method.ReturnsVoid && !Supported(method.ReturnType))
         {
-            error = "the return type must be an unmanaged value; use nint for pointers";
+            error = "the return type must be an unmanaged value or pointer";
             return false;
         }
 
@@ -114,7 +114,7 @@ public sealed class SharedHookGenerator : IIncrementalGenerator
 
         if (method.Parameters.Any(p => !Supported(p.Type)))
         {
-            error = "all parameters must be unmanaged value types; use nint for pointers";
+            error = "all parameters must be unmanaged values or pointers";
             return false;
         }
 
@@ -125,7 +125,7 @@ public sealed class SharedHookGenerator : IIncrementalGenerator
         {
             return t.IsUnmanagedType
              && !t.IsRefLikeType
-             && t.TypeKind is not (TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Error)
+             && t.TypeKind is not (TypeKind.FunctionPointer or TypeKind.Error)
              && t is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
         }
     }
