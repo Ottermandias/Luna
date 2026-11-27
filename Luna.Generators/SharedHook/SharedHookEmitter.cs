@@ -524,11 +524,18 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             var actual = SF.ElementAccessExpression(sizes)
                 .WithArgumentList(SF.BracketedArgumentList(
                     SF.SingletonSeparatedList(SF.Argument(Number(i)))));
+            var incompatible = i is 0 && IsVoid
+                ? SF.BinaryExpression(SyntaxKind.NotEqualsExpression, actual, Number(0))
+                : SF.BinaryExpression(SyntaxKind.LogicalOrExpression,
+                    SF.BinaryExpression(SyntaxKind.LessThanOrEqualExpression, actual, Number(0)),
+                    SF.BinaryExpression(SyntaxKind.GreaterThanExpression, actual, expected[i]));
             statements.Add(SF.IfStatement(
-                SF.BinaryExpression(SyntaxKind.NotEqualsExpression, actual, expected[i]),
+                incompatible,
                 CompatibilityFailure(i is 0
-                    ? "Shared hook return size does not match the owner."
-                    : $"Shared hook argument {i - 1} size does not match the owner.")));
+                    ? IsVoid
+                        ? "Shared hook consumer must have a void return."
+                        : "Shared hook consumer return size must be positive and no larger than the owner's return size."
+                    : $"Shared hook consumer argument {i - 1} size must be positive and no larger than the owner's argument size.")));
         }
 
         return Method(Void,            "CheckCompatibility", ["sizes".Parameter(CompatibilitySpanType())], statements,
