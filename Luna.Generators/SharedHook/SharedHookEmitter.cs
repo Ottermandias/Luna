@@ -380,7 +380,13 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             .AddModifiers(SF.Token(SyntaxKind.PrivateKeyword), SF.Token(SyntaxKind.ReadOnlyKeyword));
 
     private ExpressionSyntax CreateHookEvent(bool after)
-        => New(HookEventType(after), $"{name}.{Event(after)}".Literal(), "log".IdentifierName());
+        => New(HookEventType(after),
+            SF.InterpolatedStringExpression(SF.Token(SyntaxKind.InterpolatedStringStartToken))
+                .AddContents(
+                    SF.Interpolation(Member("HookData".IdentifierName(), "Name")),
+                    SF.InterpolatedStringText(SF.Token(default, SyntaxKind.InterpolatedStringTextToken,
+                        $".{Event(after)}", $".{Event(after)}", default))),
+            "log".IdentifierName());
 
     /// <summary> Describe hook operations for the same dispatcher builder used by AdapterMethod. </summary>
     private MethodDeclarationSyntax AdapterDispatch(bool subscribe)
@@ -451,8 +457,8 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         if (!IsVoid)
             statements.Add(ResultParameter.Local(ReturnType, SF.DefaultExpression(ReturnType)));
 
-        var beforeBlock     = SF.ExpressionStatement(InvokeSubscribers(false));
-        var beforeStatement = SF.IfStatement(Member(BeforeEvent.IdentifierName(), "HasSubscribers"), beforeBlock);
+        var beforeBlock = SF.ExpressionStatement(InvokeSubscribers(false));
+        var afterBlock  = SF.ExpressionStatement(InvokeSubscribers(true));
 
         var invokeExpression = Call(Member("_native".IdentifierName(), "Original"),
             [.. _signature.Parameters.Select(ExpressionSyntax (_, i) => $"a{i}".IdentifierName())]);
@@ -462,12 +468,9 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
                 ResultParameter.IdentifierName(), invokeExpression));
         var invokeStatement = SF.IfStatement(InvokedOriginalParameter.IdentifierName(), invokeBlock);
 
-        var afterBlock     = SF.ExpressionStatement(InvokeSubscribers(true));
-        var afterStatement = SF.IfStatement(Member(AfterEvent.IdentifierName(), "HasSubscribers"), afterBlock);
-
-        statements.Add(beforeStatement);
+        statements.Add(beforeBlock);
         statements.Add(invokeStatement);
-        statements.Add(afterStatement);
+        statements.Add(afterBlock);
         if (!IsVoid)
             statements.Add(SF.ReturnStatement(ResultParameter.IdentifierName()));
 

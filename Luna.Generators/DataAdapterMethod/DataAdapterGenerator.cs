@@ -234,7 +234,7 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
     private static InvocationExpressionSyntax CreateCheckValue(in DataAdapterMethodEntry entry, TypeSyntax targetType, bool isReferenceType,
         int argumentIndex)
     {
-        var method = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "BasicWrapper".IdentifierName(),
+        var method = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "global::Luna.Adapter".IdentifierName(),
             SyntaxFactory.GenericName("CheckValue".Identifier())
                 .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(
                     SyntaxFactory.SeparatedList<TypeSyntax>([TypeNames[argumentIndex].IdentifierName(), targetType]))));
@@ -263,8 +263,9 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
             ? [ReturnType.IdentifierName()]
             : [ReturnType.IdentifierName(), entry.ReturnType!];
 
-        var method = SyntaxFactory.GenericName("CheckRet".Identifier())
-            .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(SyntaxFactory.SeparatedList(typeArguments)));
+        var method = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "global::Luna.Adapter".IdentifierName(),
+            SyntaxFactory.GenericName("CheckRet".Identifier())
+                .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(SyntaxFactory.SeparatedList(typeArguments))));
         var methodId   = SyntaxFactory.Argument(MethodParameter.IdentifierName());
         var arity      = SyntaxFactory.Argument(IntLiteral(entry.Arity));
         var valueParam = SyntaxFactory.Argument(value);

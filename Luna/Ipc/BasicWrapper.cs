@@ -59,18 +59,6 @@ public static class BasicWrapper
         public void Dispose()
         { }
     }
-
-    /// <summary> Check that a passed unmanaged type matches the expected input type and convert it. </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static TOut CheckValue<TArg, TOut>(int method, int numArguments, bool func, int argumentIndex, ref TArg arg)
-        where TArg : allows ref struct
-        where TOut : allows ref struct
-    {
-        if (typeof(TArg) != typeof(TOut))
-            throw new AdapterTypeMismatchException(method, numArguments, func, argumentIndex, typeof(TArg));
-
-        return Unsafe.As<TArg, TOut>(ref arg);
-    }
 }
 
 /// <summary> A base class for wrappers for a specific method ID enumeration type (assumed to be based on <see cref="int"/>). </summary>

@@ -5,14 +5,21 @@ namespace Luna;
 
 public readonly struct HookResolveData
 {
+    public readonly string Name      = string.Empty;
     public readonly string Signature = string.Empty;
     public readonly nint   Address   = nint.Zero;
 
-    public HookResolveData(string signature)
-        => Signature = signature;
+    public HookResolveData(string name, string signature)
+    {
+        Name      = name;
+        Signature = signature;
+    }
 
-    public HookResolveData(nint address)
-        => Address = address;
+    public HookResolveData(string name, nint address)
+    {
+        Name    = name;
+        Address = address;
+    }
 
     public Hook<T> CreateHook<T>(IGameInteropProvider interop, T detour) where T : Delegate
     {
