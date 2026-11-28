@@ -65,7 +65,8 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
         return type.WrapInPartialType(dispatchers);
     }
 
-    private static MethodDeclarationSyntax GenerateDispatcher(int arity, bool function, IReadOnlyList<DataAdapterMethodEntry> entries)
+    internal static MethodDeclarationSyntax GenerateDispatcher(int arity, bool function, IReadOnlyList<DataAdapterMethodEntry> entries,
+        ExpressionStatementSyntax? aliveCheck = null)
     {
         var parameters = new ParameterSyntax[arity + (function ? 2 : 1)];
         parameters[0] = SyntaxFactory.Parameter(MethodParameter.Identifier())
@@ -78,8 +79,9 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
                 .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.OutKeyword)));
 
 
-        var checkAliveSyntax = SyntaxFactory.ExpressionStatement(SyntaxFactory.InvocationExpression("CheckAlive".IdentifierName()));
-        var useGlobalCheck   = entries.All(e => !e.AlwaysAlive);
+        var checkAliveSyntax =
+            aliveCheck ?? SyntaxFactory.ExpressionStatement(SyntaxFactory.InvocationExpression("CheckAlive".IdentifierName()));
+        var useGlobalCheck = entries.All(e => !e.AlwaysAlive);
 
         var sections = entries.Select(e => GenerateSwitchSection(e, useGlobalCheck ? null : checkAliveSyntax))
             .Append(GenerateDefaultSection(arity, function));
@@ -163,11 +165,9 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
 
     private static IfStatementSyntax CreateEventSubscription(in DataAdapterMethodEntry entry)
     {
-        var @event = (IEventSymbol)entry.Method.AssociatedSymbol!;
-
-        var action    = CreateCheckValue(entry, @event.Type.GetTypeSyntax(), @event.Type.IsReferenceType, 0);
+        var action    = CreateCheckValue(entry, entry.Parameters[0].Type, entry.Parameters[0].IsReferenceType, 0);
         var remove    = CreateCheckValue(entry, SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword)), false, 1);
-        var eventName = @event.Name.IdentifierName();
+        var eventName = entry.Target;
 
         var add = SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(SyntaxKind.AddAssignmentExpression, eventName, action));
         var subscriptionStatements = new List<StatementSyntax>();
@@ -216,32 +216,20 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
 
     private static ExpressionSyntax CreateInvocation(in DataAdapterMethodEntry entry)
     {
-        if (entry.Method.MethodKind is MethodKind.PropertyGet)
-        {
-            var property = (IPropertySymbol)entry.Method.AssociatedSymbol!;
-            if (!property.IsIndexer)
-                return property.Name.IdentifierName();
+        if (entry.Kind is MethodKind.PropertyGet && !entry.IsIndexer)
+            return entry.Target;
 
-            var arguments = new ArgumentSyntax[property.Parameters.Length];
-            for (var i = 0; i < property.Parameters.Length; ++i)
-                arguments[i] = SyntaxFactory.Argument(CreateCheckValue(entry, property.Parameters[i], i));
+        var arguments = new ArgumentSyntax[entry.Arity];
+        for (var i = 0; i < arguments.Length; ++i)
+            arguments[i] = SyntaxFactory.Argument(CreateCheckValue(entry, entry.Parameters[i].Type, entry.Parameters[i].IsReferenceType, i));
 
+        if (entry.IsIndexer)
             return SyntaxFactory.ElementAccessExpression(SyntaxFactory.ThisExpression())
                 .WithArgumentList(SyntaxFactory.BracketedArgumentList(SyntaxFactory.SeparatedList(arguments)));
-        }
-        else
-        {
-            var arguments = new ArgumentSyntax[entry.Method.Parameters.Length];
-            for (var i = 0; i < entry.Method.Parameters.Length; ++i)
-                arguments[i] = SyntaxFactory.Argument(CreateCheckValue(entry, entry.Method.Parameters[i], i));
 
-            return SyntaxFactory.InvocationExpression(entry.Method.Name.IdentifierName())
-                .WithArgumentList(SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments)));
-        }
+        return SyntaxFactory.InvocationExpression(entry.Target)
+            .WithArgumentList(SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments)));
     }
-
-    private static InvocationExpressionSyntax CreateCheckValue(in DataAdapterMethodEntry entry, IParameterSymbol parameter, int argumentIndex)
-        => CreateCheckValue(entry, parameter.Type.GetTypeSyntax(), parameter.Type.IsReferenceType, argumentIndex);
 
     private static InvocationExpressionSyntax CreateCheckValue(in DataAdapterMethodEntry entry, TypeSyntax targetType, bool isReferenceType,
         int argumentIndex)
@@ -270,16 +258,16 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
 
     private static InvocationExpressionSyntax CreateCheckRet(in DataAdapterMethodEntry entry, ExpressionSyntax value)
     {
-        TypeSyntax[] typeArguments = entry.Method.ReturnType.IsReferenceType
+        TypeSyntax[] typeArguments = entry.ReturnIsReferenceType
             ? [ReturnType.IdentifierName()]
-            : [ReturnType.IdentifierName(), entry.Method.ReturnType.GetTypeSyntax()];
+            : [ReturnType.IdentifierName(), entry.ReturnType!];
 
         var method = SyntaxFactory.GenericName("CheckRet".Identifier())
             .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(SyntaxFactory.SeparatedList(typeArguments)));
         var methodId   = SyntaxFactory.Argument(MethodParameter.IdentifierName());
         var arity      = SyntaxFactory.Argument(IntLiteral(entry.Arity));
         var valueParam = SyntaxFactory.Argument(value);
-        var arguments = entry.Method.ReturnType.IsReferenceType
+        var arguments = entry.ReturnIsReferenceType
             ? SyntaxFactory.SeparatedList([methodId, arity, valueParam, SyntaxFactory.Argument(BoolLiteral(entry.DisposeOnFailure))])
             : SyntaxFactory.SeparatedList([methodId, arity, valueParam]);
 

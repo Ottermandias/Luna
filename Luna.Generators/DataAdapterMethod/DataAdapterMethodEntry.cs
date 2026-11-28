@@ -1,11 +1,18 @@
 using System.Globalization;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Luna.Generators;
 
 internal readonly struct DataAdapterMethodEntry(
-    IMethodSymbol method,
+    ExpressionSyntax target,
+    MethodKind kind,
+    bool isIndexer,
+    (TypeSyntax Type, bool IsReferenceType)[] parameters,
+    TypeSyntax? returnType,
+    bool returnIsReferenceType,
+    Location? location,
     int id,
     bool disposeOnFailure,
     bool alwaysAlive,
@@ -14,7 +21,15 @@ internal readonly struct DataAdapterMethodEntry(
     INamedTypeSymbol? enumType,
     IFieldSymbol? enumMember)
 {
-    public readonly IMethodSymbol     Method       = method;
+    public readonly ExpressionSyntax Target                = target;
+    public readonly MethodKind       Kind                  = kind;
+    public readonly bool             IsIndexer             = isIndexer;
+    public readonly TypeSyntax?      ReturnType            = returnType;
+    public readonly bool             ReturnIsReferenceType = returnIsReferenceType;
+    public readonly Location?        Location              = location;
+
+    public readonly (TypeSyntax Type, bool IsReferenceType)[] Parameters = parameters;
+
     public readonly int               Id           = id;
     public readonly INamedTypeSymbol? IdEnumType   = enumType;
     public readonly IFieldSymbol?     IdEnumMember = enumMember;
@@ -23,16 +38,13 @@ internal readonly struct DataAdapterMethodEntry(
     public readonly string UnsubscriptionEvent = unsubscriptionEvent ?? string.Empty;
 
     public int Arity
-        => IsEvent ? 2 : Method.Parameters.Length;
+        => Parameters.Length;
 
     public bool IsEvent
-        => Method.MethodKind is MethodKind.EventAdd;
-
-    public int CombinedArity
-        => IsFunction ? ~Arity : Arity;
+        => Kind is MethodKind.EventAdd;
 
     public bool IsFunction
-        => !Method.ReturnsVoid;
+        => ReturnType is not null;
 
     public bool DisposeOnFailure
         => disposeOnFailure;
@@ -40,6 +52,30 @@ internal readonly struct DataAdapterMethodEntry(
     public bool AlwaysAlive
         => alwaysAlive;
 
+    internal DataAdapterMethodEntry(IMethodSymbol method, int id, bool disposeOnFailure, bool alwaysAlive,
+        string? subscriptionEvent, string? unsubscriptionEvent, INamedTypeSymbol? enumType, IFieldSymbol? enumMember)
+        : this((method.AssociatedSymbol?.Name ?? method.Name).IdentifierName(), method.MethodKind,
+            method.AssociatedSymbol is IPropertySymbol { IsIndexer: true }, GetParameters(method),
+            method.ReturnsVoid ? null : method.ReturnType.GetTypeSyntax(), method.ReturnType.IsReferenceType,
+            method.Locations.FirstOrDefault(), id, disposeOnFailure, alwaysAlive, subscriptionEvent, unsubscriptionEvent, enumType, enumMember)
+    { }
+
+    internal DataAdapterMethodEntry(int id, ExpressionSyntax target, TypeSyntax[] parameters, bool alwaysAlive = false)
+        : this(target, MethodKind.Ordinary, false, [.. parameters.Select(static t => (t, false))], null, false,
+            null, id, false, alwaysAlive, null, null, null, null)
+    { }
+
+    private static (TypeSyntax Type, bool IsReferenceType)[] GetParameters(IMethodSymbol method)
+    {
+        if (method.AssociatedSymbol is IEventSymbol @event)
+            return
+            [
+                (@event.Type.GetTypeSyntax(), @event.Type.IsReferenceType),
+                (SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.BoolKeyword)), false),
+            ];
+
+        return [.. method.Parameters.Select(static p => (p.Type.GetTypeSyntax(), p.Type.IsReferenceType))];
+    }
 
     internal static bool TryCreate(SourceProductionContext context, IMethodSymbol method, out DataAdapterMethodEntry entry)
     {

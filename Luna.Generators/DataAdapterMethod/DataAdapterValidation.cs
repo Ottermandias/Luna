@@ -54,7 +54,7 @@ internal static class DataAdapterValidation
 
             context.ReportDiagnostic(Diagnostic.Create(
                 DuplicateMethod,
-                entry.Method.Locations.FirstOrDefault(),
+                entry.Location,
                 entry.Id,
                 entry.Arity,
                 entry.IsFunction ? "function" : "action"));
