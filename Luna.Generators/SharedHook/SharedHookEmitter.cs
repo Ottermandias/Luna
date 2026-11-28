@@ -104,7 +104,24 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
 
     /// <summary> The trailing type for before-calls that can turn off calling original. </summary>
     private TypeSyntax DecisionType
-        => IsVoid ? Bool : SF.NullableType(ReturnType);
+    {
+        get
+        {
+            if (IsVoid)
+                return Bool;
+            if (_signature.ReturnType is not IPointerTypeSymbol pointer)
+                return SF.NullableType(ReturnType);
+
+            var generic = SF.GenericName("global::Luna.OptionalPointer".Identifier());
+            if (pointer.PointedAtType.SpecialType is SpecialType.System_Void)
+                return generic.AddTypeArgumentListArguments(SF.PredefinedType(SF.Token(SyntaxKind.ByteKeyword)));
+
+            if (pointer.PointedAtType is IPointerTypeSymbol or IFunctionPointerTypeSymbol)
+                return generic.AddTypeArgumentListArguments("nint".IdentifierName());
+
+            return generic.AddTypeArgumentListArguments(pointer.PointedAtType.GetTypeSyntax());
+        }
+    }
 
     private IEnumerable<ParameterSyntax> NativeParameters(bool byRef)
         => _signature.Parameters.Select<IParameterSymbol, ParameterSyntax>(byRef ? ConvertParameterRef : ConvertParameter);
@@ -180,7 +197,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
     private TypeSyntax IpcActionBefore()
         => SF.GenericName("global::System.Action".Identifier())
             .WithTypeArgumentList(SF.TypeArgumentList(SF.SeparatedList(
-                Enumerable.Repeat<TypeSyntax>("nint".IdentifierName(), _signature.Parameters.Length + 1))));
+                Enumerable.Repeat<TypeSyntax>("nint".IdentifierName(), _signature.Parameters.Length + (IsVoid ? 1 : 2)))));
 
     /// <summary> The IPC-passable type for After-subscribers. </summary>
     /// <remarks> This constructs an action that takes one pointer for each parameter, one pointer for the return value, if one exists, and a bool that tells whether the original was invoked or not. </remarks>
@@ -246,19 +263,13 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         var          methodNumber   = (int)(after ? MethodMap.SubscribeAfter : MethodMap.SubscribeBefore);
 
         var pointerParameters = _signature.Parameters.Select((_, i) => SF.Parameter($"p{i}".Identifier())).ToList();
-        if (!after)
-        {
-            if (IsVoid)
-                pointerParameters.Add(SF.Parameter(InvokeOriginalParameter.Identifier()));
-            else
-                pointerParameters.Add(SF.Parameter(ResultParameter.Identifier()));
-        }
-        else
-        {
-            if (!IsVoid)
-                pointerParameters.Add(SF.Parameter(ResultParameter.Identifier()));
+        if (!IsVoid)
+            pointerParameters.Add(SF.Parameter(ResultParameter.Identifier()));
+
+        if (after)
             pointerParameters.Add(SF.Parameter(InvokedOriginalParameter.Identifier()));
-        }
+        else
+            pointerParameters.Add(SF.Parameter(InvokeOriginalParameter.Identifier()));
 
         var callbackArgs = _signature.Parameters.Select((p, i) => CreateArgument($"p{i}", p.Type.GetTypeSyntax(), byRef)).ToList();
         if (!after)
@@ -268,7 +279,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
                 if (IsVoid)
                     callbackArgs.Add(CreateArgument(InvokeOriginalParameter, DecisionType, true));
                 else
-                    callbackArgs.Add(CreateArgument(ResultParameter, DecisionType, byRef));
+                    callbackArgs.Add(SF.Argument(CustomResultParameter.IdentifierName()).WithRefKindKeyword(SF.Token(SyntaxKind.RefKeyword)));
             }
         }
         else
@@ -284,6 +295,28 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             .WithArgumentList(SF.ArgumentList(SF.SeparatedList(callbackArgs)));
         var lambda = SF.ParenthesizedLambdaExpression(SF.ParameterList(SF.SeparatedList(pointerParameters)),
             convertedCallback);
+        if (!after && byRef && !IsVoid)
+        {
+            var flag    = Dereference(Bool,       InvokeOriginalParameter.IdentifierName());
+            var storage = Dereference(ReturnType, ResultParameter.IdentifierName());
+            ExpressionSyntax present = _signature.ReturnType is IPointerTypeSymbol
+                ? New(DecisionType, SF.CastExpression(SF.PointerType(Void), storage))
+                : SF.CastExpression(DecisionType, storage);
+
+            var              optional      = CustomResultParameter.IdentifierName();
+            ExpressionSyntax overrideValue = Member(optional, "Value");
+
+            if (_signature.ReturnType is IPointerTypeSymbol)
+                overrideValue = SF.CastExpression(ReturnType, overrideValue);
+
+            lambda = lambda.WithExpressionBody(null).WithBlock(SF.Block(
+                CustomResultParameter.Local(DecisionType, SF.ConditionalExpression(flag, SF.DefaultExpression(DecisionType), present)),
+                SF.TryStatement(SF.Block(Exec(convertedCallback)), default,
+                    SF.FinallyClause(SF.Block(
+                        SF.IfStatement(Member(optional, "HasValue"), Assign(storage, overrideValue)),
+                        Assign(flag, SF.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, Member(optional, "HasValue"))))))));
+        }
+
         var factory = SF.SimpleLambdaExpression(SF.Parameter(lambdaName.Identifier()),
             SF.CastExpression(IpcAction(after), SF.ParenthesizedExpression(lambda)));
         ExpressionSyntax value =
@@ -295,7 +328,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             [
                 CheckAlive(),
                 convertedName.Local(IpcAction(after), value),
-                Exec(Call(Member("Hook".IdentifierName(), "Invoke"), Number(methodNumber), convertedName.IdentifierName(),
+                Exec(Call(Member(SF.PostfixUnaryExpression(SyntaxKind.SuppressNullableWarningExpression, HookName.IdentifierName()), "Invoke"), Number(methodNumber), convertedName.IdentifierName(),
                     priorityName.IdentifierName())),
             ], SyntaxKind.PublicKeyword, SyntaxKind.UnsafeKeyword);
 
@@ -325,7 +358,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         [
             CheckAlive(),
             SF.IfStatement(remove,
-                Exec(Call(Member(HookName.IdentifierName(), "Invoke"), Number(methodNumber),
+                Exec(Call(Member(SF.PostfixUnaryExpression(SyntaxKind.SuppressNullableWarningExpression, HookName.IdentifierName()), "Invoke"), Number(methodNumber),
                     SF.CastExpression(IpcAction(after), convertedName.IdentifierName())))),
         ], SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword);
     }
@@ -334,6 +367,38 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
 
     #region Adapter
 
+    private TypeSyntax[] HookEventArguments(bool after)
+        => ((GenericNameSyntax)IpcAction(after)).TypeArgumentList.Arguments.ToArray();
+
+    private TypeSyntax HookEventType(bool after)
+        => SF.GenericName("global::Luna.ActionEvent".Identifier())
+            .AddTypeArgumentListArguments([.. HookEventArguments(after), Int]);
+
+    private FieldDeclarationSyntax HookEventField(bool after)
+        => SF.FieldDeclaration(SF.VariableDeclaration(HookEventType(after))
+                .AddVariables(SF.VariableDeclarator(Event(after))))
+            .AddModifiers(SF.Token(SyntaxKind.PrivateKeyword), SF.Token(SyntaxKind.ReadOnlyKeyword));
+
+    private ExpressionSyntax CreateHookEvent(bool after)
+        => New(HookEventType(after), $"{name}.{Event(after)}".Literal(), "log".IdentifierName());
+
+    /// <summary> Describe hook operations for the same dispatcher builder used by AdapterMethod. </summary>
+    private MethodDeclarationSyntax AdapterDispatch(bool subscribe)
+    {
+        var entries = new List<DataAdapterMethodEntry>();
+        foreach (var after in new[] { false, true })
+        {
+            var id = subscribe ? after ? MethodMap.SubscribeAfter : MethodMap.SubscribeBefore
+                : after ? MethodMap.UnsubscribeAfter : MethodMap.UnsubscribeBefore;
+            entries.Add(new DataAdapterMethodEntry((int)id,
+                Member(Event(after).IdentifierName(), subscribe ? "Subscribe" : "Unsubscribe"),
+                subscribe ? [IpcAction(after), Int] : [IpcAction(after)]));
+        }
+        if (!subscribe)
+            entries.Add(new DataAdapterMethodEntry((int)MethodMap.CheckCompatibility,
+                "CheckCompatibility".IdentifierName(), [CompatibilitySpanType()], alwaysAlive: true));
+        return DataAdapterGenerator.GenerateDispatcher(subscribe ? 2 : 1, false, entries, (ExpressionStatementSyntax)CheckAlive());
+    }
     private ClassDeclarationSyntax Adapter()
     {
         // the hook member
@@ -350,6 +415,8 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             .WithInitializer(SF.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer,
                 Arguments(Ids("log", "interop", "version", "hookData"))))
             .WithBody(SF.Block(
+                Assign(BeforeEvent.IdentifierName(), CreateHookEvent(false)),
+                Assign(AfterEvent.IdentifierName(), CreateHookEvent(true)),
                 Assign("_native".IdentifierName(), Call(create, "interop".IdentifierName(), "Detour".IdentifierName())),
                 SF.TryStatement(
                     SF.Block(Exec(Call(Member("_native".IdentifierName(), "Enable")))), SF.SingletonList(SF
@@ -361,14 +428,18 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         var dispose = Method(Void, "Dispose", [SF.Parameter("disposing".Identifier()).WithType(Bool)],
             [
                 Exec(Call(Member("_native".IdentifierName(), "Dispose"))),
+                Exec(Call(Member(BeforeEvent.IdentifierName(), "Dispose"))),
+                Exec(Call(Member(AfterEvent.IdentifierName(), "Dispose"))),
                 Exec(Call(Member(SF.BaseExpression(),        "Dispose"), "disposing".IdentifierName())),
             ],
             SyntaxKind.ProtectedKeyword, SyntaxKind.OverrideKeyword);
 
         return SF.ClassDeclaration(AdapterType)
             .AddModifiers(SF.Token(SyntaxKind.PrivateKeyword), SF.Token(SyntaxKind.SealedKeyword))
-            .AddBaseListTypes(SF.SimpleBaseType(SF.GenericName("global::Luna.SharedHookDataShare".Identifier())))
-            .AddMembers(field, ctor, Detour(), dispose, CheckCompatibility());
+            .AddBaseListTypes(SF.SimpleBaseType("global::Luna.SharedHookDataShare".IdentifierName()))
+            .AddBaseListTypes(SF.SimpleBaseType("global::Dalamud.Plugin.Ipc.IIdDataShareAdapter".IdentifierName()))
+            .AddMembers(field, HookEventField(false), HookEventField(true), ctor, Detour(), dispose, CheckCompatibility(),
+                AdapterDispatch(false), AdapterDispatch(true));
     }
 
     private MethodDeclarationSyntax Detour()
@@ -378,10 +449,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             InvokedOriginalParameter.Local(Bool, SF.LiteralExpression(SyntaxKind.TrueLiteralExpression)),
         };
         if (!IsVoid)
-        {
-            statements.Add(ResultParameter.Local(ReturnType));
-            statements.Add(CustomResultParameter.Local(DecisionType, SF.LiteralExpression(SyntaxKind.NullLiteralExpression)));
-        }
+            statements.Add(ResultParameter.Local(ReturnType, SF.DefaultExpression(ReturnType)));
 
         var beforeBlock     = SF.ExpressionStatement(InvokeSubscribers(false));
         var beforeStatement = SF.IfStatement(Member(BeforeEvent.IdentifierName(), "HasSubscribers"), beforeBlock);
@@ -392,22 +460,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             ? SF.ExpressionStatement(invokeExpression)
             : SF.ExpressionStatement(SF.AssignmentExpression(SyntaxKind.SimpleAssignmentExpression,
                 ResultParameter.IdentifierName(), invokeExpression));
-        var invokeStatement =
-            SF.IfStatement(
-                IsVoid
-                    ? InvokedOriginalParameter.IdentifierName()
-                    : SF.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression,
-                        Member(CustomResultParameter.IdentifierName(), "HasValue")),
-                invokeBlock);
-        if (!IsVoid)
-            invokeStatement = invokeStatement.WithElse(SF.ElseClause(
-                SF.Block(
-                    SF.ExpressionStatement(SF.AssignmentExpression(
-                        SyntaxKind.SimpleAssignmentExpression, ResultParameter.IdentifierName(),
-                        Member(CustomResultParameter.IdentifierName(), "Value"))),
-                    SF.ExpressionStatement(SF.AssignmentExpression(
-                        SyntaxKind.SimpleAssignmentExpression, InvokedOriginalParameter.IdentifierName(),
-                        SF.LiteralExpression(SyntaxKind.FalseLiteralExpression))))));
+        var invokeStatement = SF.IfStatement(InvokedOriginalParameter.IdentifierName(), invokeBlock);
 
         var afterBlock     = SF.ExpressionStatement(InvokeSubscribers(true));
         var afterStatement = SF.IfStatement(Member(AfterEvent.IdentifierName(), "HasSubscribers"), afterBlock);
@@ -427,9 +480,8 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         if (!after)
         {
             if (!IsVoid)
-                args.Add(Address(CustomResultParameter));
-            else
-                args.Add(Address(InvokedOriginalParameter));
+                args.Add(Address(ResultParameter));
+            args.Add(Address(InvokedOriginalParameter));
         }
         else
         {
@@ -439,7 +491,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
             args.Add(InvokedOriginalParameter.IdentifierName());
         }
 
-        var parameters = SF.ArgumentList(SF.SeparatedList(args.Select(SF.Argument)));
+        var parameters = Arguments(args.ToArray());
         var invocation = SF.InvocationExpression(Member(Event(after).IdentifierName(), "Invoke"), parameters);
         return invocation;
     }
@@ -502,9 +554,8 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
     private MethodDeclarationSyntax VerifyCompatibility()
         => Method(Void, VerificationName, [],
         [
-            CheckAlive(),
             CompatibilitySizes(),
-            Exec(Call(Member(HookName.IdentifierName(), "Invoke"), Number((int)MethodMap.CheckCompatibility),
+            Exec(Call(Member(SF.PostfixUnaryExpression(SyntaxKind.SuppressNullableWarningExpression, HookName.IdentifierName()), "Invoke"), Number((int)MethodMap.CheckCompatibility),
                 "sizes".IdentifierName())),
         ], SyntaxKind.ProtectedKeyword, SyntaxKind.OverrideKeyword, SyntaxKind.UnsafeKeyword);
 
@@ -514,7 +565,6 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         var expected = CompatibilitySizeExpressions().ToArray();
         var statements = new List<StatementSyntax>
         {
-            CheckAlive(),
             SF.IfStatement(
                 SF.BinaryExpression(SyntaxKind.NotEqualsExpression, Member(sizes, "Length"), Number(expected.Length)),
                 CompatibilityFailure($"Shared hook signature must contain a return size and {_signature.Parameters.Length} argument sizes.")),
@@ -528,7 +578,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
                 ? SF.BinaryExpression(SyntaxKind.NotEqualsExpression, actual, Number(0))
                 : SF.BinaryExpression(SyntaxKind.LogicalOrExpression,
                     SF.BinaryExpression(SyntaxKind.LessThanOrEqualExpression, actual, Number(0)),
-                    SF.BinaryExpression(SyntaxKind.GreaterThanExpression, actual, expected[i]));
+                    SF.BinaryExpression(SyntaxKind.GreaterThanExpression,     actual, expected[i]));
             statements.Add(SF.IfStatement(
                 incompatible,
                 CompatibilityFailure(i is 0
@@ -568,3 +618,4 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
 
     #endregion
 }
+
