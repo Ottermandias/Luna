@@ -45,18 +45,6 @@ public sealed partial class IpcObjectManager
         /// <summary> Invoke the <see cref="IIdDataShareAdapter.Disposed"/> event. </summary>
         protected abstract void InvokeDisposed();
 
-        /// <summary> Check that a passed unmanaged type matches the expected input type and convert it. </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        protected static TOut CheckValue<TArg, TOut>(int method, int numArguments, bool func, int argumentIndex, ref TArg arg)
-            where TArg : allows ref struct
-            where TOut : allows ref struct
-        {
-            if (typeof(TArg) != typeof(TOut))
-                throw new AdapterTypeMismatchException(method, numArguments, func, argumentIndex, typeof(TArg));
-
-            return Unsafe.As<TArg, TOut>(ref arg);
-        }
-
         /// <summary> Check that a passed unmanaged type matches the expected return type and convert it. </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         protected static TRet? CheckRet<TRet, TOut>(int method, int numArguments, TOut? value)

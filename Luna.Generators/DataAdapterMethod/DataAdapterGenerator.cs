@@ -234,9 +234,10 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
     private static InvocationExpressionSyntax CreateCheckValue(in DataAdapterMethodEntry entry, TypeSyntax targetType, bool isReferenceType,
         int argumentIndex)
     {
-        var method = SyntaxFactory.GenericName("CheckValue".Identifier())
-            .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(
-                SyntaxFactory.SeparatedList<TypeSyntax>([TypeNames[argumentIndex].IdentifierName(), targetType])));
+        var method = SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "BasicWrapper".IdentifierName(),
+            SyntaxFactory.GenericName("CheckValue".Identifier())
+                .WithTypeArgumentList(SyntaxFactory.TypeArgumentList(
+                    SyntaxFactory.SeparatedList<TypeSyntax>([TypeNames[argumentIndex].IdentifierName(), targetType]))));
 
         var valueArgument = SyntaxFactory.Argument(ParameterNames[argumentIndex].IdentifierName());
 
