@@ -7,7 +7,6 @@ namespace Luna;
 [GenerateArities(11, IncludeZeroArity = true)]
 public class ActionEvent<T1, TPriority>(string name, ILogger log, IComparer<TPriority>? comparer = null)
     : EventBase(name, log), IDisposable, IScopedService
-
 {
     /// <summary> The comparer to use for the priority values. </summary>
     protected readonly IComparer<TPriority> Comparer = comparer ?? Comparer<TPriority>.Default;

@@ -51,9 +51,8 @@ public class EventBase(string name, ILogger log)
         }
     }
 
-    private protected static (T Subscriber, TPriority Priority)[] InsertSorted<T, TPriority>((T Subscriber, TPriority Priority)[] old,
-        T subscriber,
-        TPriority priority, IComparer<TPriority> comparer) where T : Delegate
+    private static (T Subscriber, TPriority Priority)[] InsertSorted<T, TPriority>((T Subscriber, TPriority Priority)[] old,
+        T subscriber, TPriority priority, IComparer<TPriority> comparer) where T : Delegate
     {
         // Find an existing subscription.
         var existing = old.IndexOf(subscriber, static (v, in s) => v.Subscriber == s);
@@ -168,4 +167,3 @@ public abstract class EventBase<TArguments, TPriority>(string name, ILogger log,
 
 /// <summary> The arguments passed to an event. </summary>
 public delegate void InAction<TArguments>(in TArguments arguments) where TArguments : allows ref struct;
-

@@ -206,12 +206,13 @@ public class ServiceManager : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary> Add all services from an assembly implementing <see cref="IService"/> and that are neither interfaces nor abstract to the collection. </summary>
+    /// <summary> Add all services from an assembly implementing <see cref="IService"/> and that are neither interfaces, nor abstract, nor open generics, to the collection. </summary>
     /// <param name="assembly"> The assembly to fetch the services from. </param>
     public void AddIServices(Assembly assembly)
     {
         foreach (var type in assembly.ExportedTypes.Where(t
-                     => t is { IsInterface: false, IsAbstract: false } && ServiceType.IsAssignableFrom(t)))
+                     => t is { IsInterface: false, IsAbstract: false, ContainsGenericParameters: false }
+                  && ServiceType.IsAssignableFrom(t)))
         {
             if (ConstructedType.IsAssignableFrom(type))
                 continue;
