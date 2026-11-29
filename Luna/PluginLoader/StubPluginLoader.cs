@@ -60,6 +60,8 @@ public sealed class StubPluginLoader<TPlugin> : IPluginLoader
     public bool HasPlugin
         => true;
 
-    public string GetWindowLabel(string? fixedLabel)
-        => fixedLabel is null ? PluginName : $"{PluginName}###{fixedLabel}";
+    /// <inheritdoc/>
+    public string GetWindowLabel(string? fixedLabel, string? addendum = null)
+        => fixedLabel is null                   ? string.IsNullOrWhiteSpace(addendum) ? PluginName : $"{PluginName} ({addendum})" :
+            string.IsNullOrWhiteSpace(addendum) ? $"{PluginName}###{fixedLabel}" : $"{PluginName} ({addendum})###{fixedLabel}";
 }
