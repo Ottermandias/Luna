@@ -1,10 +1,13 @@
+using Dalamud.Interface.ImGuiNotification;
+
 namespace Luna;
 
 /// <summary> A base class to collect support info data. </summary>
 /// <param name="pluginLoader"> The plugin loader. </param>
-public class SupportInfoProvider(IPluginLoader pluginLoader)
+public class SupportInfoProvider(IPluginLoader pluginLoader, MessageService messager)
 {
-    protected readonly IPluginLoader PluginLoader = pluginLoader;
+    protected readonly IPluginLoader  PluginLoader = pluginLoader;
+    protected readonly MessageService Messager     = messager;
 
     private record InfoSection(string Category, int Priority, List<(string Property, string Value)> Properties)
     {
@@ -48,6 +51,21 @@ public class SupportInfoProvider(IPluginLoader pluginLoader)
             "AnatoliIliou",
             "LaciSynchroni",
         ];
+
+    /// <summary> The longest support button text. </summary>
+    public static ReadOnlySpan<byte> SupportInfoButtonText
+        => "Copy Support Info to Clipboard"u8;
+
+    /// <summary> Draw a button that copies the support info to clipboards. </summary>
+    public void DrawSupportButton()
+    {
+        if (!Im.Button(SupportInfoButtonText))
+            return;
+
+        var text = GatherSupportInformation();
+        Im.Clipboard.Set(text);
+        Messager.NotificationMessage("Copied Support Info to Clipboard.", NotificationType.Success, false);
+    }
 
     /// <summary> Gather the full support information string, formatted for discord. </summary>
     /// <param name="callers"> Any IPC/API callers added during runtime. If they are also listed in <see cref="RelevantPlugins"/>, they are skipped in that list. </param>

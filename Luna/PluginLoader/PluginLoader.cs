@@ -54,12 +54,19 @@ public abstract class PluginLoader<TPlugin> : IPluginLoader, IAsyncDalamudPlugin
         => Log.PluginName;
 
     /// <inheritdoc/>
-    public string GetWindowLabel(string? fixedLabel)
-        => Version.Equals(0, 0, 0, 0)
-            ? $"{PluginName}###{fixedLabel ?? PluginName}"
-            : Version.Equals(9, 0, 0, 1)
-                ? $"{PluginName} (Dev)###{fixedLabel ?? PluginName}"
-                : $"{PluginName} v{Version}###{fixedLabel ?? PluginName}";
+    public string GetWindowLabel(string? fixedLabel = null, string? addendum = null)
+    {
+        var sb = new StringBuilder(PluginName.Length * 4);
+        sb.Append(PluginName);
+        if (Version.Equals(9, 0, 0, 1))
+            sb.Append(" (Dev)");
+        else if (!Version.Equals(0, 0, 0, 0))
+            sb.Append($" v{Version}");
+        if (!string.IsNullOrWhiteSpace(addendum))
+            sb.Append(" (").Append(addendum).Append(')');
+        sb.Append("###").Append(fixedLabel ?? PluginName);
+        return sb.ToString();
+    }
 
     /// <summary> Initialize the plugin loader. </summary>
     /// <param name="pluginInterface"> The plugin interface passed by Dalamud. </param>

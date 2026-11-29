@@ -9,7 +9,7 @@ public interface IDayChangeTracker
 
 /// <summary> A class that fires events whenever the current day changes in local time according to the time provider. </summary>
 /// <remarks> Through regular polling, this should correctly handle manual changes in time or DST changes. </remarks>
-public sealed class DayChangeTracker : IDayChangeTracker, IDisposable
+public sealed class DayChangeTracker : IDayChangeTracker, IDisposable, IScopedService
 {
     /// <inheritdoc/>
     public event Action<int, int, int>? DayChanged;

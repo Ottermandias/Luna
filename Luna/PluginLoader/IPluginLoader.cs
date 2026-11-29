@@ -39,7 +39,9 @@ public interface IPluginLoader
     public bool HasPlugin { get; }
 
     /// <summary> Obtain a label for the main window that includes the version but uses a static ID. </summary>
-    public string GetWindowLabel(string? fixedLabel);
+    /// <param name="fixedLabel"> The static ID to use. If this is null, the name itself is used. </param>
+    /// <param name="addendum"> An optional string that is appended in parentheses behind the version if it is non-null and non-whitespace (e.g. " (Incognito Mode)"). </param>
+    public string GetWindowLabel(string? fixedLabel = null, string? addendum = null);
 
     /// <summary> Obtain the load source of a plugin as passed by Dalamud. </summary>
     /// <param name="pluginInterface"> The plugin interface passed by Dalamud. </param>
