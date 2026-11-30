@@ -17,7 +17,7 @@ public abstract class SharedHookBase(IDalamudPluginInterface pluginInterface, st
 
     public abstract void UnsubscribeBefore(Delegate subscriber);
     public abstract void UnsubscribeAfter(Delegate subscriber);
-    protected abstract void CheckCompatibility();
+    protected abstract bool CheckCompatibility();
 
     public void Dispose()
     {
