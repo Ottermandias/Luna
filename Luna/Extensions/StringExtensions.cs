@@ -20,6 +20,13 @@ public static class StringExtensions
         return data.TryFormat(span, out var written, format, provider) && span[..written].Contains(needle, comparison);
     }
 
+    /// <summary> Append a string to a path just before the extension, keeping the extension itself and the rest of the path untouched. </summary>
+    /// <param name="path"> The path to append to. </param>
+    /// <param name="suffix"> The string to append. </param>
+    /// <returns> The new path. </returns>
+    public static string AppendBeforeExtension(this string path, string suffix)
+        => path.Insert(path.Length - Path.GetExtension(path.AsSpan()).Length, suffix);
+
     /// <summary> Normalize for nicer names, and remove invalid symbols or invalid paths, trim whitespace from the start and end. </summary>
     /// <param name="s"> The string to normalize. </param>
     /// <param name="onlyAscii"> Whether only ASCII symbols are allowed in the resulting string. </param>

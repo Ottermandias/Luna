@@ -3,6 +3,29 @@ namespace Luna;
 /// <summary> Utility functions to handle display of data. </summary>
 public static class FormattingFunctions
 {
+    /// <summary> Formats a duration as a compact, human-readable string using an appropriate time unit and up to two fractional digits. </summary>
+    /// <param name="timer"> The duration to format. </param>
+    /// <param name="format"> The format provider to use for numeric formatting. Defaults to <see cref="CultureInfo.InvariantCulture"/>. </param>
+    /// <returns> The formatted duration in microseconds (µs), milliseconds (ms), seconds (s), minutes (m), hours (h), or days (d). Negative durations retain their sign. Zero is formatted as "0s". </returns>
+    /// <remarks> The unit is selected based on the absolute duration before rounding. Trailing fractional zeros are omitted. </remarks>
+    public static string Human(this TimeSpan timer, IFormatProvider? format = null)
+    {
+        format ??= CultureInfo.InvariantCulture;
+        return Math.Abs(timer.TotalSeconds) switch
+        {
+            < 0.001 => string.Create(format, $"{timer.TotalMicroseconds:0.##}µs"),
+            < 1     => string.Create(format, $"{timer.TotalMilliseconds:0.##}ms"),
+            < 60    => string.Create(format, $"{timer.TotalSeconds:0.##}s"),
+            < 3600  => string.Create(format, $"{timer.TotalMinutes:0.##}m"),
+            < 86400 => string.Create(format, $"{timer.TotalHours:0.##}h"),
+            _       => string.Create(format, $"{timer.TotalDays:0.##}d"),
+        };
+    }
+
+    /// <inheritdoc cref="Human(System.TimeSpan,System.IFormatProvider?)"/>
+    public static string Human(this Stopwatch timer, IFormatProvider? format = null)
+        => timer.Elapsed.Human(format);
+
     /// <summary> Return a human-readable form of the size using the given format (which should be a float identifier followed by a placeholder). </summary>
     /// <param name="size"> The byte size to display. </param>
     /// <param name="format"> The format to display the data. </param>
@@ -34,11 +57,13 @@ public static class FormattingFunctions
         var diff = now - DateTimeOffset.FromUnixTimeMilliseconds(timestamp - timestamp % 1000);
         return diff.TotalSeconds switch
         {
-            > 300 * TimeSpan.SecondsPerDay => string.Create(CultureInfo.InvariantCulture, $"{diff.TotalSeconds / 365.0 / TimeSpan.SecondsPerDay:F2} Years"),
-            > 10 * TimeSpan.SecondsPerDay  => string.Create(CultureInfo.InvariantCulture, $"{diff.TotalSeconds / 30.0 / TimeSpan.SecondsPerDay:F2} Months"),
-            > TimeSpan.SecondsPerDay       => string.Create(CultureInfo.InvariantCulture, $"{diff.TotalSeconds / TimeSpan.SecondsPerDay:F2} Days"),
-            > TimeSpan.SecondsPerHour      => $"{diff.Hours}:{diff.Minutes:D2} Hours",
-            _                              => $"{diff.Minutes}:{diff.Seconds:D2} Minutes",
+            > 300 * TimeSpan.SecondsPerDay => string.Create(CultureInfo.InvariantCulture,
+                $"{diff.TotalSeconds / 365.0 / TimeSpan.SecondsPerDay:F2} Years"),
+            > 10 * TimeSpan.SecondsPerDay => string.Create(CultureInfo.InvariantCulture,
+                $"{diff.TotalSeconds / 30.0 / TimeSpan.SecondsPerDay:F2} Months"),
+            > TimeSpan.SecondsPerDay  => string.Create(CultureInfo.InvariantCulture, $"{diff.TotalSeconds / TimeSpan.SecondsPerDay:F2} Days"),
+            > TimeSpan.SecondsPerHour => $"{diff.Hours}:{diff.Minutes:D2} Hours",
+            _                         => $"{diff.Minutes}:{diff.Seconds:D2} Minutes",
         };
     }
 
@@ -50,6 +75,7 @@ public static class FormattingFunctions
     {
         if (bytes.Length is 0)
             return StringU8.Empty;
+
         var ret  = new byte[bytes.Length * 2 + 1];
         var span = capitalized ? HexDigitsUpper : HexDigitsLower;
         fixed (byte* retPtr = ret, dataPtr = bytes)
@@ -76,6 +102,7 @@ public static class FormattingFunctions
     {
         if (bytes.Length is 0)
             return StringU8.Empty;
+
         var ret  = new byte[bytes.Length * 3];
         var span = capitalized ? HexDigitsUpper : HexDigitsLower;
         fixed (byte* retPtr = ret, dataPtr = bytes)
