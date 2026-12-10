@@ -47,6 +47,7 @@
     <ItemGroup>
         <None Include="$(DalamudLibPath)\Dalamud.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
         <None Include="$(DalamudLibPath)\Dalamud.Bindings.ImGui.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
+        <None Include="$(DalamudLibPath)\Serilog.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"/>
     </ItemGroup>
 
     <ItemGroup>

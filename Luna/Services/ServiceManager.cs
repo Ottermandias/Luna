@@ -15,6 +15,7 @@ public class ServiceManager : IDisposable, IAsyncDisposable
     private static readonly Type SingletonType   = typeof(ISingletonService);
     private static readonly Type ConstructedType = typeof(IConstructedService);
     private static readonly Type RequiredType    = typeof(IRequiredService);
+    private static readonly Type CreatableType   = typeof(ICreatableService);
 
     private readonly MainLogger        _logger;
     private readonly ServiceCollection _collection   = [];
@@ -210,15 +211,29 @@ public class ServiceManager : IDisposable, IAsyncDisposable
     /// <param name="assembly"> The assembly to fetch the services from. </param>
     public void AddIServices(Assembly assembly)
     {
-        foreach (var type in assembly.ExportedTypes.Where(t
-                     => t is { IsInterface: false, IsAbstract: false, ContainsGenericParameters: false }
-                  && ServiceType.IsAssignableFrom(t)))
+        foreach (var type in assembly.ExportedTypes.Where(ValidType))
         {
             if (ConstructedType.IsAssignableFrom(type))
                 continue;
 
             if (_collection.All(t => t.ServiceType != type))
                 AddService(type, ScopedType.IsAssignableFrom(type));
+        }
+
+        return;
+
+        static bool ValidType(Type type)
+        {
+            if (type.ContainsGenericParameters || type == CreatableType)
+                return false;
+
+            if (!ServiceType.IsAssignableFrom(type))
+                return false;
+
+            if (CreatableType.IsAssignableFrom(type))
+                return true;
+
+            return !(type.IsInterface || type.IsAbstract);
         }
     }
 
@@ -297,18 +312,19 @@ public class ServiceManager : IDisposable, IAsyncDisposable
 
         object Func(IServiceProvider p)
         {
-            var constructor = type.GetConstructors().MaxBy(c => c.GetParameters().Length);
-            if (constructor is null)
-                return Activator.CreateInstance(type) ?? throw new Exception($"No constructor available for {type.Name}.");
-
-            var parameterTypes = constructor.GetParameters();
-            var parameters     = parameterTypes.Select(t => p.GetRequiredService(t.ParameterType)).ToArray();
+            var factory        = GetConstructorMethod(type);
+            var parameterTypes = factory.GetParameters();
+            var arguments      = parameterTypes.Select(t => p.GetRequiredService(t.ParameterType)).ToArray();
             _logger.Verbose(
                 $"Constructing Service {type.Name} with {string.Join(", ", parameterTypes.Select(name => $"{name.ParameterType}"))}.");
             using var timer = Timers.Measure(type.Name);
             try
             {
-                return constructor.Invoke(parameters);
+                return factory switch
+                {
+                    ConstructorInfo constructor => constructor.Invoke(arguments),
+                    _ => factory.Invoke(null, arguments) ?? throw new InvalidOperationException($"{type.Name}.Create returned null."),
+                };
             }
             catch (Exception e)
             {
@@ -317,6 +333,7 @@ public class ServiceManager : IDisposable, IAsyncDisposable
             }
         }
     }
+
 
     /// <summary> Add Dalamud-provided services to the collection as singletons. The <see cref="IDalamudPluginInterface"/> must be added separately. </summary>
     /// <returns> This object to chain calls. </returns>
@@ -379,5 +396,22 @@ public class ServiceManager : IDisposable, IAsyncDisposable
             _ => throw new Exception(
                 $"{type.Name} implements multiple of {ScopedType.Name}, {SingletonType.Name}, {ConstructedType.Name}."),
         };
+    }
+
+
+    /// <summary> Get the factory method for the type based on its tagged type. </summary>
+    private static MethodBase GetConstructorMethod(Type type)
+    {
+        if (!CreatableType.IsAssignableFrom(type))
+            return (MethodBase?)type.GetConstructors().MaxBy(c => c.GetParameters().Length)
+             ?? throw new InvalidOperationException($"No public constructor available for {type.Name}.");
+
+        var factories = type.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(m => m is { Name: "Create", ContainsGenericParameters: false } && m.ReturnType == type)
+            .ToList();
+        if (factories.Count is not 1)
+            throw new InvalidOperationException($"{type.Name} must declare exactly one public static Create method returning {type.Name}.");
+
+        return factories[0];
     }
 }

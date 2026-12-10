@@ -10,6 +10,13 @@ public interface ISingletonService : IService;
 [UsedImplicitly(ImplicitUseTargetFlags.Itself | ImplicitUseTargetFlags.WithInheritors)]
 public interface IScopedService : IService;
 
+/// <summary> A service that is provided via factory method which is automatically registered. </summary>
+/// <remarks>
+///   Implementing types must declare exactly one public static, non-generic <c>Create</c> method
+///   returning the implementing type with parameters resolved by the service provider
+/// </remarks>
+public interface ICreatableService : IService;
+
 /// <summary> A service type specific for precomputing data, generally from the game, that loads on startup and is shared via IPC, with some statistics. </summary>
 public interface IDataContainer : ISingletonService
 {
