@@ -1,5 +1,4 @@
 using Dalamud.Hooking;
-using Dalamud.Plugin.Services;
 
 namespace Luna;
 
@@ -21,12 +20,12 @@ public readonly struct HookResolveData
         Address = address;
     }
 
-    public Hook<T> CreateHook<T>(IGameInteropProvider interop, T detour) where T : Delegate
+    public Hook<T> CreateHook<T>(SharedLifetimeHacks lifetime, T detour) where T : Delegate
     {
         if (!string.IsNullOrEmpty(Signature))
-            return interop.HookFromSignature(Signature, detour);
+            return lifetime.CreatePersistentHook(Signature, detour, enabled: false);
 
         ArgumentOutOfRangeException.ThrowIfEqual(Address, nint.Zero);
-        return interop.HookFromAddress(Address, detour);
+        return lifetime.CreatePersistentHook(Address, detour, enabled: false);
     }
 }

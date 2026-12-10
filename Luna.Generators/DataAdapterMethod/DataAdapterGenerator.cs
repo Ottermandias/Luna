@@ -96,6 +96,7 @@ public sealed class DataAdapterGenerator : IIncrementalGenerator
                 (function ? "TryInvoke" : "Invoke").Identifier())
             .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
             .WithParameterList(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)))
+            .AggressiveInlining()
             .WithBody(body);
 
         if (parameters.Length > 1)

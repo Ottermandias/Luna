@@ -1,9 +1,8 @@
 using Dalamud.Plugin.Ipc;
-using Dalamud.Plugin.Services;
 
 namespace Luna;
 
-public abstract class SharedHookDataShare(LunaLogger log, IGameInteropProvider interop, Version version, HookResolveData hookData)
+public abstract class SharedHookDataShare(LunaLogger log, SharedLifetimeHacks lifetime, Version version, HookResolveData hookData)
     : IIdDataShareAdapter
 {
     /// <inheritdoc/>
@@ -14,7 +13,7 @@ public abstract class SharedHookDataShare(LunaLogger log, IGameInteropProvider i
 
     public readonly    HookResolveData      HookData = hookData;
     protected readonly LunaLogger           Log      = log;
-    protected readonly IGameInteropProvider Interop  = interop;
+    protected readonly SharedLifetimeHacks Lifetime = lifetime;
 
     public bool IsDisposed { get; private set; }
 

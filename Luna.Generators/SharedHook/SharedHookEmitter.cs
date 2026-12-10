@@ -455,11 +455,11 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         var ctor = SF.ConstructorDeclaration(AdapterType).AddModifiers(SF.Token(SyntaxKind.PublicKeyword))
             .WithParameterList(SF.ParameterList(SF.SeparatedList(AdapterParameters())))
             .WithInitializer(SF.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer,
-                Arguments(Ids("log", "interop", "version", "hookData"))))
+                Arguments(Ids("log", "lifetime", "version", "hookData"))))
             .WithBody(SF.Block(
                 Assign(BeforeEvent.IdentifierName(), CreateHookEvent(false)),
                 Assign(AfterEvent.IdentifierName(),  CreateHookEvent(true)),
-                Assign("_native".IdentifierName(),   Call(create, "interop".IdentifierName(), "Detour".IdentifierName())),
+                Assign("_native".IdentifierName(),   Call(create, "lifetime".IdentifierName(), "Detour".IdentifierName())),
                 SF.TryStatement(
                     SF.Block(Exec(Call(Member("_native".IdentifierName(), "Enable")))), SF.SingletonList(SF
                         .CatchClause()
@@ -540,7 +540,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         =>
         [
             "log".Parameter("global::Luna.LunaLogger"),
-            "interop".Parameter("global::Dalamud.Plugin.Services.IGameInteropProvider"),
+            "lifetime".Parameter("global::Luna.SharedLifetimeHacks"),
             "version".Parameter("global::System.Version"),
             "hookData".Parameter("global::Luna.HookResolveData"),
         ];
@@ -618,7 +618,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
     private ConstructorDeclarationSyntax WrapperConstructor()
     {
         var factory = SF.ParenthesizedLambdaExpression()
-            .WithExpressionBody(New(AdapterType.IdentifierName(), Ids("log", "interop", "version", "hookData")));
+            .WithExpressionBody(New(AdapterType.IdentifierName(), Ids("log", "lifetime", "version", "hookData")));
         var getData = SF.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, "plugin".IdentifierName(),
             SF.GenericName("GetOrCreateData")
                 .AddTypeArgumentListArguments("global::Dalamud.Plugin.Ipc.IIdDataShareAdapter".IdentifierName()));
@@ -646,7 +646,7 @@ internal sealed class SharedHookEmitter(string name, INamedTypeSymbol native)
         =>
         [
             "log".Parameter("global::Luna.LunaLogger"),
-            "interop".Parameter("global::Dalamud.Plugin.Services.IGameInteropProvider"),
+            "lifetime".Parameter("global::Luna.SharedLifetimeHacks"),
             "plugin".Parameter("global::Dalamud.Plugin.IDalamudPluginInterface"),
             "version".Parameter("global::System.Version"),
             "tag".Parameter("string"),

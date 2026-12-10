@@ -97,6 +97,16 @@ public static class SyntaxExtensions
             => parameter.AddModifiers(SyntaxFactory.Token(SyntaxKind.RefKeyword));
     }
 
+    extension(MethodDeclarationSyntax method)
+    {
+        public MethodDeclarationSyntax AggressiveInlining()
+            => method.AddAttributeLists(SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(
+                SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::System.Runtime.CompilerServices.MethodImpl"))
+                    .WithArgumentList(SyntaxFactory.AttributeArgumentList(SyntaxFactory.SingletonSeparatedList(
+                        SyntaxFactory.AttributeArgument(SyntaxFactory.ParseExpression(
+                            "global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining"))))))));
+    }
+
     public static CompilationUnitSyntax Normalize(this CompilationUnitSyntax syntax)
         => syntax.NormalizeWhitespace("    ", "\n");
 
