@@ -5,17 +5,20 @@ public static partial class LunaShaders
 {
     private static readonly Lazy<VertexShader> FsQuadVs = new(() => GetVertexShader("FsQuad"));
 
-    private static readonly Lazy<PixelShader> ApplyIndexPs              = new(() => GetPixelShader("ApplyIndex"));
-    private static readonly Lazy<PixelShader> Blend4Ps                  = new(() => GetPixelShader("Blend4"));
-    private static readonly Lazy<PixelShader> ColorTransformPs          = new(() => GetPixelShader("ColorTransform"));
-    private static readonly Lazy<PixelShader> CompositePs               = new(() => GetPixelShader("Composite"));
-    private static readonly Lazy<PixelShader> CompositeControlledPs     = new(() => GetPixelShader("CompositeControlled"));
-    private static readonly Lazy<PixelShader> DivideByMaxPs             = new(() => GetPixelShader("DivideByMax"));
-    private static readonly Lazy<PixelShader> DyeGlossOverlayPs         = new(() => GetPixelShader("DyeGlossOverlay"));
-    private static readonly Lazy<PixelShader> KawaseDownsamplePs        = new(() => GetPixelShader("KawaseDownsample"));
-    private static readonly Lazy<PixelShader> KawaseUpsampleCompositePs = new(() => GetPixelShader("KawaseUpsampleComposite"));
-    private static readonly Lazy<PixelShader> KawaseUpsamplePs          = new(() => GetPixelShader("KawaseUpsample"));
-    private static readonly Lazy<PixelShader> ResamplePs                = new(() => GetPixelShader("Resample"));
+    private static readonly Lazy<PixelShader> ApplyIndexPs                 = new(() => GetPixelShader("ApplyIndex"));
+    private static readonly Lazy<PixelShader> Blend4Ps                     = new(() => GetPixelShader("Blend4"));
+    private static readonly Lazy<PixelShader> ColorSpaceGradientPs         = new(() => GetPixelShader("ColorSpaceGradient"));
+    private static readonly Lazy<PixelShader> ColorSpaceGradientExtendedPs = new(() => GetPixelShader("ColorSpaceGradientExtended"));
+    private static readonly Lazy<PixelShader> ColorTransformPs             = new(() => GetPixelShader("ColorTransform"));
+    private static readonly Lazy<PixelShader> ColorTransformControlledPs   = new(() => GetPixelShader("ColorTransformControlled"));
+    private static readonly Lazy<PixelShader> CompositePs                  = new(() => GetPixelShader("Composite"));
+    private static readonly Lazy<PixelShader> CompositeControlledPs        = new(() => GetPixelShader("CompositeControlled"));
+    private static readonly Lazy<PixelShader> DivideByMaxPs                = new(() => GetPixelShader("DivideByMax"));
+    private static readonly Lazy<PixelShader> DyeGlossOverlayPs            = new(() => GetPixelShader("DyeGlossOverlay"));
+    private static readonly Lazy<PixelShader> KawaseDownsamplePs           = new(() => GetPixelShader("KawaseDownsample"));
+    private static readonly Lazy<PixelShader> KawaseUpsampleCompositePs    = new(() => GetPixelShader("KawaseUpsampleComposite"));
+    private static readonly Lazy<PixelShader> KawaseUpsamplePs             = new(() => GetPixelShader("KawaseUpsample"));
+    private static readonly Lazy<PixelShader> ResamplePs                   = new(() => GetPixelShader("Resample"));
 
     private static readonly Lazy<ComputeShader> RefractionRaycastCs = new(() => GetComputeShader("RefractionRaycast"));
     private static readonly Lazy<ComputeShader> MaxCs               = new(() => GetComputeShader("Max"));
@@ -41,11 +44,32 @@ public static partial class LunaShaders
         => Blend4Ps.Value;
 
     /// <summary>
+    ///   A pixel shader that draws gradients in various color spaces.
+    ///   Use with <see cref="FsQuad"/> and <see cref="ColorSpaceGradientUniforms"/>.
+    /// </summary>
+    public static PixelShader ColorSpaceGradient
+        => ColorSpaceGradientPs.Value;
+
+    /// <summary>
+    ///   A pixel shader that draws gradients in various color spaces, with intermediate control points given by a texture.
+    ///   Use with <see cref="FsQuad"/> and <see cref="ColorSpaceGradientExtendedUniforms"/>.
+    /// </summary>
+    public static PixelShader ColorSpaceGradientExtended
+        => ColorSpaceGradientExtendedPs.Value;
+
+    /// <summary>
     ///   A pixel shader that applies a color transform to an input texture.
     ///   Use with <see cref="FsQuad"/> and <see cref="ColorTransformUniforms"/>.
     /// </summary>
     public static PixelShader ColorTransform
         => ColorTransformPs.Value;
+
+    /// <summary>
+    ///   A pixel shader that applies a color transform to an input texture in areas designated by a control mask.
+    ///   Use with <see cref="FsQuad"/> and <see cref="ColorTransformControlledUniforms"/>.
+    /// </summary>
+    public static PixelShader ColorTransformControlled
+        => ColorTransformControlledPs.Value;
 
     /// <summary>
     ///   A pixel shader that rotates and scales a foreground input texture, then blends and composites it onto a background input texture.
