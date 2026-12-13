@@ -77,6 +77,64 @@ public static partial class LunaEffects
         return effect;
     }
 
+    /// <summary> Creates an effect that transforms the colors of its input linearly in areas designated by a control mask. </summary>
+    /// <param name="input"> The image to transform. </param>
+    /// <param name="controlInput"> The control mask. </param>
+    /// <param name="uniforms"> A constant buffer that can be used to modify the color transform and control mask settings between runs. </param>
+    /// <param name="initialUniforms"> The initial color transform and control mask settings. </param>
+    /// <param name="generateMips"> Whether to generate mipmaps for the transformed image. </param>
+    /// <param name="format"> The pixel format of the transformed image. </param>
+    /// <returns> The newly-created color transform with control mask effect. </returns>
+    public static IEffect ColorTransformControlled(TextureStandIn input, TextureStandIn controlInput,
+        out ConstantBuffer<LunaShaders.ColorTransformControlledUniforms> uniforms,
+        in LunaShaders.ColorTransformControlledUniforms initialUniforms = default, bool generateMips = false,
+        DXGI_FORMAT format = FullScreenQuad.DefaultOutputFormat)
+    {
+        uniforms = new ConstantBuffer<LunaShaders.ColorTransformControlledUniforms>(in initialUniforms);
+        var effect = new ShaderFilterEffect(LunaShaders.ColorTransformControlled, uniforms, [format], "Color Transform with Control Mask");
+        effect.GenerateMips = generateMips;
+        effect.Textures.Add(input);
+        effect.Textures.Add(controlInput);
+        effect.Samplers.Add(Sampler.ClampBilinear);
+        return effect;
+    }
+
+    /// <summary> Creates an effect that draws a gradient between its corners in a designated color space. </summary>
+    /// <param name="uniforms"> A constant buffer that can be used to modify the gradient settings between runs. </param>
+    /// <param name="initialUniforms"> The initial gradient settings. </param>
+    /// <param name="generateMips"> Whether to generate mipmaps for the drawn image. </param>
+    /// <param name="format"> The pixel format of the drawn image. </param>
+    /// <returns> The newly-created gradient effect. </returns>
+    public static IEffect ColorSpaceGradient(out ConstantBuffer<LunaShaders.ColorSpaceGradientUniforms> uniforms,
+        in LunaShaders.ColorSpaceGradientUniforms initialUniforms = default, bool generateMips = false,
+        DXGI_FORMAT format = FullScreenQuad.DefaultOutputFormat)
+    {
+        uniforms = new ConstantBuffer<LunaShaders.ColorSpaceGradientUniforms>(in initialUniforms);
+        var effect = new ShaderFilterEffect(LunaShaders.ColorSpaceGradient, uniforms, [format], "Color Space Gradient");
+        effect.GenerateMips = generateMips;
+        return effect;
+    }
+
+    /// <summary> Creates an effect that draws a gradient between control points in a designated color space. </summary>
+    /// <param name="input"> A texture that contains the gradient control points. It will be interpreted in the designated color space. </param>
+    /// <param name="uniforms"> A constant buffer that can be used to modify the gradient settings between runs. </param>
+    /// <param name="initialUniforms"> The initial gradient settings. </param>
+    /// <param name="generateMips"> Whether to generate mipmaps for the drawn image. </param>
+    /// <param name="format"> The pixel format of the drawn image. </param>
+    /// <returns> The newly-created gradient effect. </returns>
+    public static IEffect ColorSpaceGradientExtended(TextureStandIn input,
+        out ConstantBuffer<LunaShaders.ColorSpaceGradientExtendedUniforms> uniforms,
+        in LunaShaders.ColorSpaceGradientExtendedUniforms initialUniforms = default, bool generateMips = false,
+        DXGI_FORMAT format = FullScreenQuad.DefaultOutputFormat)
+    {
+        uniforms = new ConstantBuffer<LunaShaders.ColorSpaceGradientExtendedUniforms>(in initialUniforms);
+        var effect = new ShaderFilterEffect(LunaShaders.ColorSpaceGradientExtended, uniforms, [format], "Color Space Gradient (Extended)");
+        effect.GenerateMips = generateMips;
+        effect.Textures.Add(input);
+        effect.Samplers.Add(Sampler.WrapBilinear);
+        return effect;
+    }
+
     /// <summary> Creates an effect that applies a color palette to its input index map. </summary>
     /// <param name="input"> The index map. </param>
     /// <param name="uniforms"> A constant buffer that can be used to modify the color palette between runs. </param>

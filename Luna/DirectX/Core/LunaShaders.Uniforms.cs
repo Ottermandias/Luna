@@ -114,6 +114,49 @@ partial class LunaShaders
         public BlendParameters BlendParameters;
     }
 
+    /// <summary> Input data for <see cref="ColorSpaceGradient"/>. </summary>
+    [StructLayout(LayoutKind.Sequential, Size = 0x50)]
+    public struct ColorSpaceGradientUniforms
+    {
+        /// <summary> The color in the top-left corner, in <see cref="ColorSpace"/>. </summary>
+        public Vector4 TopLeft;
+
+        /// <summary> The color in the top-right corner, in <see cref="ColorSpace"/>. </summary>
+        public Vector4 TopRight;
+
+        /// <summary> The color in the bottom-left corner, in <see cref="ColorSpace"/>. </summary>
+        public Vector4 BottomLeft;
+
+        /// <summary> The color in the bottom-right corner, in <see cref="ColorSpace"/>. </summary>
+        public Vector4 BottomRight;
+
+        /// <summary> The color space of the given colors. </summary>
+        public ColorSpace ColorSpace;
+
+        /// <summary> Alpha value to multiply HDR values (i.e. falling outside the 0..1 RGB range) by. </summary>
+        public float HdrAlpha;
+    }
+
+    /// <summary> Input data for <see cref="ColorSpaceGradientExtended"/>. </summary>
+    [StructLayout(LayoutKind.Sequential, Size = 0x20)]
+    public struct ColorSpaceGradientExtendedUniforms
+    {
+        /// <summary> The U basis vector of the UV transform. </summary>
+        public Vector2 BasisU;
+
+        /// <summary> The V basis vector of the UV transform. </summary>
+        public Vector2 BasisV;
+
+        /// <summary> The origin point of the UV transform. </summary>
+        public Vector2 Uv0;
+
+        /// <summary> The color space of the given input texture. </summary>
+        public ColorSpace ColorSpace;
+
+        /// <summary> Alpha value to multiply HDR values (i.e. falling outside the 0..1 RGB range) by. </summary>
+        public float HdrAlpha;
+    }
+
     /// <summary> Input data for <see cref="ColorTransform"/>. </summary>
     [StructLayout(LayoutKind.Sequential, Size = 0x50)]
     public struct ColorTransformUniforms
@@ -132,6 +175,32 @@ partial class LunaShaders
 
         /// <summary> The origin point of the transform. </summary>
         public Vector4 Origin;
+    }
+
+    /// <summary> Input data for <see cref="ColorTransformControlled"/>. </summary>
+    [StructLayout(LayoutKind.Sequential, Size = 0x70)]
+    public struct ColorTransformControlledUniforms
+    {
+        /// <summary> The red basis vector of the transform. </summary>
+        public Vector4 BasisRed;
+
+        /// <summary> The green basis vector of the transform. </summary>
+        public Vector4 BasisGreen;
+
+        /// <summary> The blue basis vector of the transform. </summary>
+        public Vector4 BasisBlue;
+
+        /// <summary> The alpha basis vector of the transform. </summary>
+        public Vector4 BasisAlpha;
+
+        /// <summary> The origin point of the transform. </summary>
+        public Vector4 Origin;
+
+        /// <summary> The control weights. </summary>
+        public Vector4 ControlWeights;
+
+        /// <summary> The control bias. </summary>
+        public float Control0;
     }
 
     /// <summary> Input data for <see cref="DyeGlossOverlay"/>. </summary>
