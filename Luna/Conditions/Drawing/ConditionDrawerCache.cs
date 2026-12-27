@@ -149,13 +149,21 @@ public abstract partial class ConditionDrawerCache<TContext>(TContext context)
 
     /// <summary>
     ///   Using the previously computed heights of each subtree and widths of each depth layer, compute the grid-based node positions.
-    ///   The root node is fixed at (FrameHeight, - FrameHeight), i.e. one grid width off to the right and the pin placed on the zero line.
+    ///   The root node is fixed at (FrameHeight, - Node.Height / 2), i.e. one grid width off to the right and the pin placed on the zero line.
     /// </summary>
     protected virtual void ComputePositions()
     {
-        var currentPosition = new Vector2(Im.Style.FrameHeight, -Im.Style.FrameHeight);
-        var currentDepth    = 0;
-        Nodes[0].Position = currentPosition;
+        // lastByDepth[0]     starts at 0 which is the correct value.
+        // lastByDepth[n > 0] is read when (n = Nodes[i].Depth) < Nodes[i - 1].Depth,
+        //                    and will have always been set by then.
+        Span<int>   lastByDepth     = stackalloc int[256];
+        Span<float> lastPinYByDepth = stackalloc float[256];
+
+        // We first calculate the positions of the pin (i.e. left of the node, vertical center).
+        // .Position is the upper-left corner, so we then shift up by half the node's height in SetPinPosition.
+        var currentPinPosition = new Vector2(Im.Style.FrameHeight, 0.0f);
+        var currentDepth       = 0;
+        SetPinPosition(Nodes[0], currentPinPosition);
 
         for (var i = 1; i < Nodes.Count; ++i)
         {
@@ -163,33 +171,35 @@ public abstract partial class ConditionDrawerCache<TContext>(TContext context)
             // Greater depth can only be 1 greater at most.
             if (node.Depth > currentDepth)
             {
-                currentPosition.X += DepthWidth[currentDepth] + NodeSpacing.X;
-                currentPosition.Y -= 0.5f * (Nodes[i - 1].SubtreeHeight - node.SubtreeHeight);
-                currentDepth      =  node.Depth;
+                currentPinPosition.X += DepthWidth[currentDepth] + NodeSpacing.X;
+                currentPinPosition.Y -= 0.5f * (Nodes[i - 1].SubtreeHeight - node.SubtreeHeight);
+                currentDepth         =  node.Depth;
             }
             else if (node.Depth == currentDepth)
             {
-                currentPosition.Y += 0.5f * (node.SubtreeHeight + Nodes[i - 1].SubtreeHeight) + NodeSpacing.Y;
+                currentPinPosition.Y += 0.5f * (node.SubtreeHeight + Nodes[i - 1].SubtreeHeight) + NodeSpacing.Y;
             }
             else
             {
                 // Adapt the X position backwards as required.
                 currentDepth = node.Depth;
-                Node sibling = null!;
-                for (var j = i - 1; j >= 0; --j)
-                {
-                    if (Nodes[j].Depth == currentDepth)
-                    {
-                        sibling = Nodes[j];
-                        break;
-                    }
-                }
-
-                currentPosition.X = sibling.Position.X;
-                currentPosition.Y = sibling.Position.Y + 0.5f * (sibling.SubtreeHeight + node.SubtreeHeight) + NodeSpacing.Y;
+                var sibling = Nodes[lastByDepth[currentDepth]];
+                currentPinPosition.X = sibling.Position.X;
+                currentPinPosition.Y = lastPinYByDepth[currentDepth] + 0.5f * (sibling.SubtreeHeight + node.SubtreeHeight) + NodeSpacing.Y;
             }
 
-            node.Position = currentPosition;
+            lastByDepth[currentDepth]     = i;
+            lastPinYByDepth[currentDepth] = currentPinPosition.Y;
+            SetPinPosition(node, currentPinPosition);
+        }
+
+        return;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void SetPinPosition(Node node, Vector2 pinPosition)
+        {
+            var size = node.GetOwnSize(this);
+            node.Position = pinPosition with { Y = pinPosition.Y - size.Y * 0.5f };
         }
     }
 
