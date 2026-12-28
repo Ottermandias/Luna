@@ -161,8 +161,8 @@ public abstract partial class ConditionDrawerCache<TContext>(TContext context)
 
         // We first calculate the positions of the pin (i.e. left of the node, vertical center).
         // .Position is the upper-left corner, so we then shift up by half the node's height in SetPinPosition.
-        var currentPinPosition = new Vector2(Im.Style.FrameHeight, 0.0f);
-        var currentDepth       = 0;
+        var  currentPinPosition = new Vector2(Im.Style.FrameHeight, 0.0f);
+        byte currentDepth       = 0;
         SetPinPosition(Nodes[0], currentPinPosition);
 
         for (var i = 1; i < Nodes.Count; ++i)
