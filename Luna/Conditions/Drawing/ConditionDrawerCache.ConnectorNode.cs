@@ -75,15 +75,11 @@ public abstract partial class ConditionDrawerCache<TContext>
         /// <returns> Whether a new condition was added. </returns>
         protected bool AddConditionButton(ConditionDrawerCache<TContext> drawerCache, Vector2 buttonSize)
         {
-            if (ImEx.Icon.ButtonCorners(LunaStyle.AddObjectIcon, Corners.None, "Add a new condition to this condition group."u8, false,
-                    buttonSize)
-             && drawerCache.CreateNewCondition() is { } newCondition)
-            {
-                ((ListCondition<TContext>)Condition).Add(newCondition);
-                return true;
-            }
+            if (!ImEx.Icon.ButtonCorners(LunaStyle.AddObjectIcon, Corners.None, "Add a new condition to this condition group."u8, false,
+                    buttonSize))
+                return false;
 
-            return false;
+            return drawerCache.CreateNewCondition(((ListCondition<TContext>)Condition).Add);
         }
 
         /// <summary> Draw the available buttons for this connector node. </summary>
