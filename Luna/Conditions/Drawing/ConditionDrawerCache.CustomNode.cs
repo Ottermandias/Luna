@@ -42,12 +42,10 @@ public abstract partial class ConditionDrawerCache<TContext>
         {
             if (!ImEx.Icon.ButtonCorners(FontAwesomeIcon.UserTimes.Icon(), corners,
                     "Replace this with an And-condition of this with a new condition. This may be reduced for simplicity."u8,
-                    false, buttonSize)
-             || drawerCache.CreateNewCondition() is not { } condition)
+                    false, buttonSize))
                 return false;
 
-            Setter(new AndCondition<TContext>(Condition, condition).Reduce());
-            return true;
+            return drawerCache.CreateNewCondition(condition => Setter(new AndCondition<TContext>(Condition, condition).Reduce()));
         }
 
         /// <summary> A button that adds a new condition disjunctive with the given condition. </summary>
@@ -61,12 +59,10 @@ public abstract partial class ConditionDrawerCache<TContext>
         {
             if (!ImEx.Icon.ButtonCorners(FontAwesomeIcon.UserPlus.Icon(), corners,
                     "Replace this with an Or-condition of this with a new condition. This may be reduced for simplicity."u8,
-                    false, buttonSize)
-             || drawerCache.CreateNewCondition() is not { } condition)
+                    false, buttonSize))
                 return false;
 
-            Setter(new OrCondition<TContext>(Condition, condition).Reduce());
-            return true;
+            return drawerCache.CreateNewCondition(condition => Setter(new OrCondition<TContext>(Condition, condition).Reduce()));
         }
 
         /// <summary> Draw the 4 default buttons, 'Delete', 'Add (Conjunctive)', 'Add (Disjunctive)', and 'Negate'. </summary>

@@ -36,13 +36,14 @@ public abstract partial class ConditionDrawerCache<TContext>(TContext context)
     public Colors NodeColors = new();
 
     /// <summary> Create a new custom condition. </summary>
-    /// <returns> The newly created condition, which should be a custom literal condition. </returns>
-    protected virtual ICondition<TContext>? CreateNewCondition()
-        => null;
+    /// <param name="setter"> A setter that accepts the newly created condition, which should be a custom literal condition. May be called at most once. </param>
+    /// <returns> Whether the setter was called synchronously. </returns>
+    protected virtual bool CreateNewCondition(Action<ICondition<TContext>> setter)
+        => false;
 
     /// <summary> Draw this cache as a node editor. </summary>
     /// <returns> Whether any condition was changed during drawing, in which case the caller might want to reduce the conditions again and save them. </returns>
-    public bool Draw()
+    public virtual bool Draw()
     {
         var oldModifier = ImNodes.Io.SetLinkDetachWithModifier(Im.Io, ModFlags.None);
         var oldPan      = ImNodes.Io.AltMouseButton;
@@ -89,12 +90,10 @@ public abstract partial class ConditionDrawerCache<TContext>(TContext context)
     /// <returns> True if a new condition was created and set. </returns>
     protected virtual bool DrawAddRootConditionButton(RootNode root, ConditionDrawerCache<TContext> drawerCache, ImSharp.ImNodes.Node node, Vector2 buttonSize)
     {
-        if (!ImEx.Icon.ButtonCorners(LunaStyle.AddObjectIcon, Corners.Bottom, "Set a condition for this object."u8, false, buttonSize)
-         || drawerCache.CreateNewCondition() is not { } condition)
+        if (!ImEx.Icon.ButtonCorners(LunaStyle.AddObjectIcon, Corners.Bottom, "Set a condition for this object."u8, false, buttonSize))
             return false;
 
-        root.Setter(condition);
-        return true;
+        return drawerCache.CreateNewCondition(root.Setter);
     }
 
     /// <summary> The list of nodes to be drawn. </summary>
